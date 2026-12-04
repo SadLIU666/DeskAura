@@ -1,0 +1,43 @@
+use notify::RecommendedWatcher;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::{Arc, Mutex};
+
+#[derive(Serialize)]
+pub struct DesktopItem {
+    pub name: String,
+    pub path: String,
+    pub ext: String,
+    pub is_dir: bool,
+    pub modified: u64,
+    pub icon_data: Option<String>,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct HitRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct IconCacheEntry {
+    pub data: String,
+    pub touched: u64,
+    pub modified: u64,
+}
+
+pub struct AppState {
+    pub rects: Arc<Mutex<Vec<HitRect>>>,
+    pub is_interacting: Arc<AtomicBool>,
+    pub is_peeking: Arc<AtomicBool>,
+    pub icon_cache: Mutex<HashMap<String, IconCacheEntry>>,
+    pub cache_file: PathBuf,
+    pub cache_seq: AtomicU64,
+    pub watcher: Mutex<Option<RecommendedWatcher>>,
+    pub watched_paths: Mutex<Vec<PathBuf>>,
+    pub desktop_icons_hidden: Arc<AtomicBool>,
+}

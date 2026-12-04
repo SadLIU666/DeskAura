@@ -257,12 +257,22 @@
   let pickedPortalPath = '';
   let renamingTarget = null;
 
-  function showToast(msg) {
+  function showToast(msg, action) {
     const t = document.getElementById('toast');
-    t.textContent = msg;
+    t.innerHTML = '';
+    const label = document.createElement('span');
+    label.textContent = msg;
+    t.appendChild(label);
+    if (action && invoke) {
+      const btn = document.createElement('button');
+      btn.textContent = action.label;
+      btn.style.cssText = 'margin-left:10px;background:rgba(255,255,255,0.16);border:1px solid rgba(255,255,255,0.3);color:inherit;border-radius:6px;padding:2px 8px;cursor:pointer;pointer-events:auto;';
+      btn.addEventListener('click', (e) => { e.stopPropagation(); action.run(); });
+      t.appendChild(btn);
+    }
     t.classList.add('show');
     clearTimeout(t._timer);
-    t._timer = setTimeout(() => t.classList.remove('show'), 2600);
+    t._timer = setTimeout(() => t.classList.remove('show'), action ? 5200 : 2600);
   }
 
   function saveState() {
@@ -279,7 +289,8 @@
   }
 
   function syncHitRects() {
-    if (!invoke || modalOpen || isPeeking) return;
+    if (!invoke || modalOpen) return;
+    if (isPeeking) { invoke('update_hit_rects', { rects: [] }); return; }
     const rects = [];
     const pad = 6;
     const pill = document.getElementById('control-pill');
@@ -550,7 +561,11 @@
           ? `<img class="icon-img" style="width:${iconSize}px;height:${iconSize}px;" src="${item.icon_data}" alt="" />`
           : `<div class="icon-glyph" style="width:${iconSize}px;height:${iconSize}px;font-size:${Math.round(iconSize*0.5)}px;">${getFallbackGlyph(item)}</div>`;
 
-        card.innerHTML = `${iconHtml}<div class="icon-name">${item.name}</div>`;
+        card.innerHTML = iconHtml;
+        const nameEl = document.createElement('div');
+        nameEl.className = 'icon-name';
+        nameEl.textContent = item.name;
+        card.appendChild(nameEl);
 
         card.addEventListener('mousedown', (e) => {
           if (e.button !== 0) return;
@@ -890,29 +905,65 @@
   });
 
   const ctxMenu = document.getElementById('ctx-menu');
+  function menuAction(label, fn, isDanger = false) {
+    const div = document.createElement('div');
+    div.className = 'ctx-item' + (isDanger ? ' danger' : '');
+    div.textContent = label;
+    div.addEventListener('click', (e) => { e.stopPropagation(); hideContextMenu(); fn(); });
+    ctxMenu.appendChild(div);
+  }
+  function menuSep() {
+    const sep = document.createElement('div'); sep.className = 'ctx-sep'; ctxMenu.appendChild(sep);
+  }
+  function openMenuAt(x, y) {
+    ctxMenu.style.left = Math.max(4, Math.min(window.innerWidth - 200, x)) + 'px';
+    ctxMenu.style.top = Math.max(4, Math.min(window.innerHeight - 320, y)) + 'px';
+    ctxMenu.style.display = 'flex';
+    syncHitRects();
+  }
+
+  async function createNewInBundle(kind, quiet = false) {
+    if (!invoke) return;
+    try {
+      await invoke('create_new_file_folder', { baseDir: '', kind });
+      if (!quiet) showToast(kind === 'file' ? '已在「新建文件」中创建文本文档' : '已在「新建文件」中创建文件夹');
+      await init();
+    } catch (e) { showToast('新建失败：' + e); }
+  }
+
+  function showBlankContextMenu(x, y) {
+    ctxMenu.innerHTML = '';
+    menuAction('📝 在「新建文件」中新建文本文档', () => createNewInBundle('file'));
+    menuAction('📁 在「新建文件」中新建文件夹', () => createNewInBundle('folder'));
+    menuAction('📂 打开「新建文件」文件夹', async () => {
+      if (!invoke) return;
+      try { const folder = await invoke('check_bundle_folder', { baseDir: '' }); if (folder) await invoke('open_item', { path: folder }); }
+      catch (e) { showToast('打开失败：' + e); }
+    });
+    menuSep();
+    menuAction('👁️ 显示 / 隐藏盒子', () => toggleVisibility());
+    menuAction('📐 一键整齐排列', () => arrangeAllBoxes());
+    menuSep();
+    menuAction('🔄 刷新桌面', () => init());
+    openMenuAt(x, y);
+  }
+
   function showContextMenu(x, y, item, currentBox) {
     ctxMenu.innerHTML = '';
-    const addAction = (label, fn, isDanger = false) => {
-      const div = document.createElement('div');
-      div.className = 'ctx-item' + (isDanger ? ' danger' : '');
-      div.textContent = label;
-      div.addEventListener('click', () => { hideContextMenu(); fn(); });
-      ctxMenu.appendChild(div);
-    };
-    addAction('🚀 打开', () => invoke && invoke('open_item', { path: item.path }));
+    menuAction('🚀 打开', () => invoke && invoke('open_item', { path: item.path }));
     if (!item.is_dir && ['exe', 'lnk', 'bat', 'cmd', 'msi'].includes(item.ext)) {
-      addAction('🛡️ 以管理员身份运行', () => invoke && invoke('open_as_admin', { path: item.path }));
+      menuAction('🛡️ 以管理员身份运行', () => invoke && invoke('open_as_admin', { path: item.path }));
     }
-    addAction('📂 打开所在文件夹', () => invoke && invoke('reveal_in_explorer', { path: item.path }));
-    addAction('✏️ 重命名', () => openRenameModal(item));
+    menuAction('📂 打开所在文件夹', () => invoke && invoke('reveal_in_explorer', { path: item.path }));
+    menuAction('✏️ 重命名', () => openRenameModal(item));
 
     if (!currentBox.portalPath) {
-      const sep = document.createElement('div'); sep.className = 'ctx-sep'; ctxMenu.appendChild(sep);
+      menuSep();
       boxes.filter(b => !b.portalPath && b.id !== currentBox.id).forEach(targetBox => {
-        addAction(`➡️ 移至「${targetBox.title}」`, () => { manualMap[item.path] = targetBox.id; saveState(); renderDesktop(); });
+        menuAction(`➡️ 移至「${targetBox.title}」`, () => { manualMap[item.path] = targetBox.id; saveState(); renderDesktop(); });
       });
       boxes.filter(b => b.portalPath).forEach(portalBox => {
-        addAction(`📦 移入传送门「${portalBox.title}」`, async () => {
+        menuAction(`📦 移入传送门「${portalBox.title}」`, async () => {
           if (invoke) {
             try { await invoke('move_item_to_folder', { srcPath: item.path, targetDir: portalBox.portalPath }); showToast(`已移入「${portalBox.title}」`); await init(); }
             catch (e) { showToast('移动失败：' + e); }
@@ -921,18 +972,15 @@
       });
     }
 
-    const sep2 = document.createElement('div'); sep2.className = 'ctx-sep'; ctxMenu.appendChild(sep2);
-    addAction('🗑️ 移入回收站', async () => {
+    menuSep();
+    menuAction('🗑️ 移入回收站', async () => {
       if (invoke) {
         try { await invoke('trash_item', { path: item.path }); showToast(`已将「${item.name}」移入回收站`); await init(); }
         catch (e) { showToast('删除失败：' + e); }
       }
     }, true);
 
-    ctxMenu.style.left = Math.min(window.innerWidth - 200, x) + 'px';
-    ctxMenu.style.top = Math.min(window.innerHeight - 260, y) + 'px';
-    ctxMenu.style.display = 'flex';
-    syncHitRects();
+    openMenuAt(x, y);
   }
 
   function hideContextMenu() { ctxMenu.style.display = 'none'; syncHitRects(); }
@@ -985,14 +1033,6 @@
   }
 
   document.getElementById('btn-add-box').addEventListener('click', () => openDiyModal(null));
-  const createNewInBundle = async (kind) => {
-    if (!invoke) return;
-    try {
-      await invoke('create_new_file_folder', { baseDir: '', kind });
-      showToast(kind === 'file' ? '已在「新建文件」中创建文本文档' : '已在「新建文件」中创建文件夹');
-      await init();
-    } catch (e) { showToast('新建失败：' + e); }
-  };
   document.getElementById('btn-new-file').addEventListener('click', () => createNewInBundle('file'));
   document.getElementById('btn-new-folder').addEventListener('click', () => createNewInBundle('folder'));
   document.getElementById('btn-arrange').addEventListener('click', arrangeAllBoxes);
@@ -1060,17 +1100,43 @@
     renderDesktop(searchInput.value);
   }
 
+  let lastNativeHidden = hideNativeDeskIcons;
   if (listen) {
     listen('fs-changed', () => init());
     listen('auto-organized', (ev) => {
-      showToast(`已自动归类「${ev.payload}」到「新建文件」`);
+      const p = typeof ev.payload === 'string' ? { name: ev.payload, path: '' } : (ev.payload || {});
+      showToast(`已自动归类「${p.name || '新项目'}」到「新建文件」`, p.path
+        ? { label: '打开', run: () => invoke('open_item', { path: p.path }) }
+        : null);
       init();
     });
-    listen('tray-action', (ev) => { if (ev.payload === 'toggle_boxes') toggleVisibility(); else if (ev.payload === 'arrange_boxes') arrangeAllBoxes(); });
-    listen('desktop-icons-state', (ev) => { hideNativeDeskIcons = !!ev.payload; saveState(); updateDeskIconsButtonUI(); });
+    listen('tray-action', (ev) => {
+      const a = ev.payload;
+      if (a === 'toggle_boxes') toggleVisibility();
+      else if (a === 'arrange_boxes') arrangeAllBoxes();
+      else if (a === 'new_file') createNewInBundle('file', true);
+      else if (a === 'open_bundle') invoke('check_bundle_folder', { baseDir: '' }).then(f => { if (f) invoke('open_item', { path: f }); });
+    });
+    listen('desktop-icons-state', (ev) => {
+      hideNativeDeskIcons = !!ev.payload;
+      if (hideNativeDeskIcons !== lastNativeHidden) {
+        saveState();
+        lastNativeHidden = hideNativeDeskIcons;
+        showToast(hideNativeDeskIcons ? '已隐藏系统原桌面图标' : '已恢复系统原桌面图标');
+      }
+      updateDeskIconsButtonUI();
+    });
     listen('peek-state', (ev) => setPeekUI(!!ev.payload));
     listen('global-search', () => { setPeekUI(true); stage.classList.remove('hidden-mode'); showSearch(true); });
+    listen('blank-context-menu', (ev) => {
+      showBlankContextMenu(ev.payload.x, ev.payload.y);
+    });
   }
+
+  window.addEventListener('contextmenu', (e) => {
+    if (e.target.closest && e.target.closest('.icon-card, .fence-header, #ctx-menu, #control-pill, #search-bar, #modal-overlay')) return;
+    e.preventDefault();
+  });
 
   updateDeskIconsButtonUI();
   applyPillAutoCollapseState();
