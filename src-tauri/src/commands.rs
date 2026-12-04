@@ -1,0 +1,474 @@
+use crate::desktop::{native_desktop_icons_actually_visible, set_native_desktop_icons_visible, set_window_peek_mode};
+use crate::icons::{extract_native_icon, save_disk_cache};
+use crate::models::{AppState, DesktopItem, HitRect, IconCacheEntry};
+use std::collections::HashMap;
+use std::collections::HashSet;
+use crate::organizer::{desktop_scan_paths, ensure_bundle_folder};
+use notify::{RecursiveMode, Watcher};
+use std::ffi::c_void;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::Ordering;
+use std::time::UNIX_EPOCH;
+use tauri::State;
+use windows::core::PCWSTR;
+use windows::Win32::Foundation::{BOOL, HWND};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_APARTMENTTHREADED,
+};
+use windows::Win32::UI::Shell::{
+    FileOpenDialog, IFileOpenDialog, SHFileOperationW, ShellExecuteW, FOF_ALLOWUNDO,
+    FOF_NOCONFIRMATION, FOF_SILENT, FOS_PICKFOLDERS, FO_DELETE, SHFILEOPSTRUCTW,
+    SIGDN_FILESYSPATH,
+};
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+fn file_modified(path: &Path) -> u64 {
+    fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+#[tauri::command]
+pub fn set_peek_mode(window: tauri::WebviewWindow, peek: bool, state: State<AppState>) {
+    state.is_peeking.store(peek, Ordering::SeqCst);
+    if peek {
+        if let Ok(mut guard) = state.rects.lock() {
+            guard.clear();
+        }
+    }
+    if let Ok(raw_hwnd) = window.hwnd() {
+        set_window_peek_mode(HWND(raw_hwnd.0), peek);
+    }
+    if peek {
+        let _ = window.set_focus();
+    }
+}
+
+#[tauri::command]
+pub fn toggle_native_desktop_icons(hide: bool, state: State<AppState>) -> bool {
+    state.desktop_icons_hidden.store(hide, Ordering::SeqCst);
+    set_native_desktop_icons_visible(!hide);
+    hide
+}
+
+#[tauri::command]
+pub fn get_native_desktop_icons_hidden(state: State<AppState>) -> bool {
+    if state.desktop_icons_hidden.load(Ordering::SeqCst) {
+        native_desktop_icons_actually_visible() == false
+    } else {
+        false
+    }
+}
+
+#[tauri::command]
+pub fn get_autostart() -> bool {
+    Command::new("reg")
+        .args([
+            "query",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+            "/v",
+            "DeskAura",
+        ])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+#[tauri::command]
+pub fn set_autostart(enable: bool) -> Result<bool, String> {
+    if enable {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let val = format!("\"{}\"", exe.to_string_lossy());
+        Command::new("reg")
+            .args([
+                "add",
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                "/v",
+                "DeskAura",
+                "/t",
+                "REG_SZ",
+                "/d",
+                &val,
+                "/f",
+            ])
+            .output()
+            .map_err(|e| e.to_string())?;
+        Ok(true)
+    } else {
+        let _ = Command::new("reg")
+            .args([
+                "delete",
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                "/v",
+                "DeskAura",
+                "/f",
+            ])
+            .output();
+        Ok(false)
+    }
+}
+
+#[tauri::command]
+pub fn watch_directories(extra_dirs: Vec<String>, state: State<AppState>) {
+    let mut desired: Vec<PathBuf> = desktop_scan_paths();
+    for d in extra_dirs {
+        let p = PathBuf::from(d);
+        if p.exists() && !desired.contains(&p) {
+            desired.push(p);
+        }
+    }
+
+    if let (Ok(mut w_guard), Ok(mut p_guard)) = (state.watcher.lock(), state.watched_paths.lock()) {
+        if let Some(ref mut watcher) = *w_guard {
+            let old: HashSet<PathBuf> = p_guard.iter().cloned().collect();
+            let new: HashSet<PathBuf> = desired.iter().cloned().collect();
+
+            for p in old.difference(&new) {
+                let _ = watcher.unwatch(p);
+            }
+            for p in new.difference(&old) {
+                if watcher.watch(p, RecursiveMode::NonRecursive).is_ok() {
+                    p_guard.push(p.clone());
+                }
+            }
+            p_guard.retain(|p| new.contains(p));
+        }
+    }
+}
+
+#[tauri::command]
+pub fn set_interacting(active: bool, state: State<AppState>) {
+    state.is_interacting.store(active, Ordering::SeqCst);
+}
+
+#[tauri::command]
+pub fn update_hit_rects(rects: Vec<HitRect>, state: State<AppState>) {
+    if state.is_peeking.load(Ordering::SeqCst) {
+        return;
+    }
+    if let Ok(mut guard) = state.rects.lock() {
+        *guard = rects;
+    }
+}
+
+#[tauri::command]
+pub fn focus_window(window: tauri::WebviewWindow) {
+    let _ = window.set_focus();
+}
+
+#[tauri::command]
+pub fn clear_icon_cache(state: State<AppState>) {
+    if let Ok(mut cache) = state.icon_cache.lock() {
+        cache.clear();
+        let _ = fs::remove_file(&state.cache_file);
+    }
+}
+
+#[tauri::command]
+pub fn create_new_file_folder(base_dir: String, kind: String) -> Result<String, String> {
+    let root = if base_dir.trim().is_empty() {
+        dirs::desktop_dir().ok_or("无法获取桌面目录")?
+    } else {
+        PathBuf::from(base_dir)
+    };
+    let folder = ensure_bundle_folder(&root)?;
+    let target = if kind == "file" {
+        let mut f = folder.join("新建文本文档.txt");
+        let mut i = 2;
+        while f.exists() {
+            f = folder.join(format!("新建文本文档 ({}).txt", i));
+            i += 1;
+        }
+        fs::write(&f, "").map_err(|e| e.to_string())?;
+        f
+    } else {
+        let mut sub = folder.join("新建文件夹");
+        let mut i = 2;
+        while sub.exists() {
+            sub = folder.join(format!("新建文件夹 ({})", i));
+            i += 1;
+        }
+        fs::create_dir_all(&sub).map_err(|e| e.to_string())?;
+        sub
+    };
+    let _ = Command::new("explorer").arg(&folder).spawn();
+    Ok(target.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub fn quit_app(app: tauri::AppHandle) {
+    set_native_desktop_icons_visible(true);
+    app.exit(0);
+}
+
+fn scan_directories(dirs_to_scan: Vec<PathBuf>, state: &State<AppState>) -> Vec<DesktopItem> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+    }
+
+    let mut items = Vec::new();
+    let mut cache_dirty = false;
+    let mut cache_guard = state.icon_cache.lock().ok();
+
+    for dir in dirs_to_scan {
+        if let Ok(entries) = fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let name = entry.file_name().to_string_lossy().to_string();
+
+                if name.eq_ignore_ascii_case("desktop.ini") || name.starts_with('.') {
+                    continue;
+                }
+
+                let is_dir = path.is_dir();
+                let ext = path
+                    .extension()
+                    .map(|e| e.to_string_lossy().to_lowercase())
+                    .unwrap_or_default();
+                let modified = file_modified(&path);
+
+                let display_name = if ext == "lnk" {
+                    name.trim_end_matches(".lnk")
+                        .trim_end_matches(".LNK")
+                        .to_string()
+                } else {
+                    name
+                };
+
+                let path_str = path.to_string_lossy().to_string();
+                let icon_data = if let Some(ref mut cache) = cache_guard {
+                    if let Some(cached) = cache.get_mut(&path_str) {
+                        if modified == 0 || cached.modified == modified {
+                            cached.touched = state.cache_seq.fetch_add(1, Ordering::Relaxed);
+                            Some(cached.data.clone())
+                        } else {
+                            cache.remove(&path_str);
+                            extract_and_store(&path, &path_str, modified, cache, &mut cache_dirty, state)
+                        }
+                    } else {
+                        extract_and_store(&path, &path_str, modified, cache, &mut cache_dirty, state)
+                    }
+                } else {
+                    extract_native_icon(&path)
+                };
+
+                items.push(DesktopItem {
+                    name: display_name,
+                    path: path_str,
+                    ext,
+                    is_dir,
+                    modified,
+                    icon_data,
+                });
+            }
+        }
+    }
+
+    if cache_dirty {
+        if let Some(ref cache) = cache_guard {
+            save_disk_cache(&state.cache_file, cache);
+        }
+    }
+
+    items
+}
+
+fn extract_and_store(
+    path: &Path,
+    path_str: &str,
+    modified: u64,
+    cache: &mut HashMap<String, IconCacheEntry>,
+    cache_dirty: &mut bool,
+    state: &State<AppState>,
+) -> Option<String> {
+    let extracted = extract_native_icon(path)?;
+    cache.insert(
+        path_str.to_string(),
+        IconCacheEntry {
+            data: extracted.clone(),
+            touched: state.cache_seq.fetch_add(1, Ordering::Relaxed),
+            modified,
+        },
+    );
+    *cache_dirty = true;
+    Some(extracted)
+}
+
+#[tauri::command]
+pub fn get_desktop_items(state: State<AppState>) -> Vec<DesktopItem> {
+    scan_directories(desktop_scan_paths(), &state)
+}
+
+#[tauri::command]
+pub fn get_folder_items(folder_path: String, state: State<AppState>) -> Vec<DesktopItem> {
+    scan_directories(vec![PathBuf::from(folder_path)], &state)
+}
+
+#[tauri::command]
+pub fn move_item_to_folder(src_path: String, target_dir: String) -> Result<String, String> {
+    let src = Path::new(&src_path);
+    let target = Path::new(&target_dir);
+    if !target.is_dir() {
+        return Err("目标路径不是有效文件夹".into());
+    }
+    if src == target || target.starts_with(src) {
+        return Err("不能将文件夹移入自身内部".into());
+    }
+    let file_name = src.file_name().ok_or("无效文件路径")?;
+    let dest = target.join(file_name);
+    if src == dest {
+        return Ok(dest.to_string_lossy().to_string());
+    }
+    if dest.exists() {
+        return Err("目标文件夹已存在同名文件".into());
+    }
+    if fs::rename(src, &dest).is_err() {
+        if src.is_dir() {
+            return Err("不支持跨磁盘移动非空文件夹".into());
+        }
+        fs::copy(src, &dest).map_err(|e| e.to_string())?;
+        fs::remove_file(src).map_err(|e| e.to_string())?;
+    }
+    Ok(dest.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub fn rename_item(src_path: String, new_name: String) -> Result<String, String> {
+    let src = Path::new(&src_path);
+    let parent = src.parent().ok_or("无法获取父目录")?;
+    let trimmed = new_name.trim();
+    if trimmed.is_empty() {
+        return Err("名称不能为空".into());
+    }
+    let mut final_name = trimmed.to_string();
+    if let Some(ext) = src.extension().and_then(|e| e.to_str()) {
+        if ext.eq_ignore_ascii_case("lnk") && !final_name.to_lowercase().ends_with(".lnk") {
+            final_name.push_str(".lnk");
+        }
+    }
+    let dest = parent.join(&final_name);
+    if dest.exists() {
+        return Err("同名文件或文件夹已存在".into());
+    }
+    fs::rename(src, &dest).map_err(|e| e.to_string())?;
+    Ok(dest.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub fn trash_item(path: String) -> Result<(), String> {
+    let mut wide: Vec<u16> = path.encode_utf16().collect();
+    wide.push(0);
+    wide.push(0);
+    unsafe {
+        let mut op = SHFILEOPSTRUCTW {
+            hwnd: HWND::default(),
+            wFunc: FO_DELETE,
+            pFrom: PCWSTR(wide.as_ptr()),
+            pTo: PCWSTR::null(),
+            fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT).0 as u16,
+            fAnyOperationsAborted: BOOL(0),
+            hNameMappings: std::ptr::null_mut(),
+            lpszProgressTitle: PCWSTR::null(),
+        };
+        let res = SHFileOperationW(&mut op);
+        if res != 0 {
+            return Err(format!("移入回收站失败 (错误码 {})", res));
+        }
+    }
+    Ok(())
+}
+
+fn shell_execute(path: &str, verb: &str) -> Result<(), String> {
+    let wide_path: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+    let wide_verb: Vec<u16> = verb.encode_utf16().chain(std::iter::once(0)).collect();
+    let result = unsafe {
+        ShellExecuteW(
+            HWND::default(),
+            PCWSTR(wide_verb.as_ptr()),
+            PCWSTR(wide_path.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if (result.0 as isize) <= 32 {
+        return Err(format!("无法打开「{}」", path));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn open_as_admin(path: String) -> Result<(), String> {
+    shell_execute(&path, "runas")
+}
+
+#[tauri::command]
+pub fn open_item(path: String) -> Result<(), String> {
+    shell_execute(&path, "open")
+}
+
+#[tauri::command]
+pub fn reveal_in_explorer(path: String) -> Result<(), String> {
+    Command::new("explorer")
+        .args(["/select,", &path])
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn export_config_json(json_str: String) -> Result<String, String> {
+    let desktop = dirs::desktop_dir().unwrap_or_else(|| PathBuf::from("."));
+    let file_path = desktop.join("DeskAura_Backup.json");
+    fs::write(&file_path, json_str).map_err(|e| e.to_string())?;
+    let p_str = file_path.to_string_lossy().to_string();
+    let _ = Command::new("explorer").args(["/select,", &p_str]).spawn();
+    Ok(p_str)
+}
+
+#[tauri::command]
+pub fn import_config_json() -> Option<String> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL).ok()?;
+        dialog.Show(None).ok()?;
+        let item = dialog.GetResult().ok()?;
+        let pwstr = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let path_str = pwstr.to_string().ok()?;
+        CoTaskMemFree(Some(pwstr.0 as *const c_void));
+        fs::read_to_string(path_str).ok()
+    }
+}
+
+#[tauri::command]
+pub fn pick_folder() -> Option<String> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL).ok()?;
+        let opts = dialog.GetOptions().ok()?;
+        dialog.SetOptions(opts | FOS_PICKFOLDERS).ok()?;
+        dialog.Show(None).ok()?;
+        let item = dialog.GetResult().ok()?;
+        let pwstr = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let path_str = pwstr.to_string().ok();
+        CoTaskMemFree(Some(pwstr.0 as *const c_void));
+        path_str
+    }
+}
+
+#[tauri::command]
+pub fn check_bundle_folder(base_dir: String) -> Option<String> {
+    let root = if base_dir.trim().is_empty() {
+        dirs::desktop_dir()?
+    } else {
+        PathBuf::from(base_dir)
+    };
+    let folder = ensure_bundle_folder(&root).ok()?;
+    Some(folder.to_string_lossy().to_string())
+}
+
