@@ -1,0 +1,1065 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DeskAura Pro</title>
+<style>
+  :root { --text-main: rgba(255,255,255,0.95); --text-sub: rgba(255,255,255,0.65); --accent: #38bdf8; }
+  * { box-sizing: border-box; user-select: none; margin: 0; padding: 0; }
+  html, body { width: 100vw; height: 100vh; overflow: hidden; background: transparent; font-family: "Segoe UI Variable","Segoe UI","Microsoft YaHei",sans-serif; color: var(--text-main); }
+  #peek-backdrop { position: fixed; inset: 0; background: rgba(10,12,18,0.36); backdrop-filter: blur(4px); opacity: 0; pointer-events: none; transition: opacity 0.22s ease; z-index: 10; }
+  body.peek-active #peek-backdrop { opacity: 1; pointer-events: auto; }
+  #desktop-stage { position: relative; width: 100%; height: 100%; pointer-events: none; z-index: 20; }
+  #desktop-stage.hidden-mode .fence-box { opacity: 0  !important; pointer-events: none  !important; transform: scale(0.95)  !important; }
+  .snap-guide { position: fixed; background: rgba(56,189,248,0.85); box-shadow: 0 0 8px rgba(56,189,248,0.8); pointer-events: none; z-index: 900; display: none; }
+  #guide-v { width: 1px; top: 0; bottom: 0; } #guide-h { height: 1px; left: 0; right: 0; }
+  .fence-box { position: absolute; left: 0; top: 0; pointer-events: auto; border: 1px solid rgba(255,255,255,0.18); box-shadow: 0 12px 36px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.22); display: flex; flex-direction: column; overflow: hidden; backdrop-filter: blur(20px) saturate(155%); -webkit-backdrop-filter: blur(20px) saturate(155%); transition: opacity 0.22s ease, box-shadow 0.2s ease, border-color 0.2s ease; resize: both; }
+  .fence-box.dragging { transition: none  !important; will-change: transform; z-index: 500  !important; border-color: var(--accent)  !important; box-shadow: 0 22px 54px rgba(0,0,0,0.55), 0 0 0 1px var(--accent); }
+  .fence-box.drag-over { border-color: #34d399  !important; box-shadow: 0 0 0 2px rgba(52,211,153,0.65), 0 16px 40px rgba(0,0,0,0.45); }
+  .fence-box:hover { border-color: rgba(255,255,255,0.32); }
+  .fence-box.collapsed { height: 42px  !important; resize: none; }
+  .fence-box.locked { resize: none; }
+  .fence-header { height: 42px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; background: rgba(255,255,255,0.05); border-bottom: 1px solid rgba(255,255,255,0.08); cursor: grab; flex-shrink: 0; }
+  .fence-box.locked .fence-header { cursor: default; }
+  .fence-header:active { cursor: grabbing; }
+  .fence-title { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; letter-spacing: 0.3px; overflow: hidden; white-space: nowrap; }
+  .tint-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .fence-actions { display: flex; align-items: center; gap: 3px; }
+  .fence-badge { font-size: 11px; padding: 1px 7px; border-radius: 99px; background: rgba(255,255,255,0.12); color: var(--text-sub); margin-right: 2px; }
+  .hdr-btn { background: transparent; border: none; color: var(--text-sub); font-size: 12px; width: 24px; height: 24px; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; opacity: 0.72; transition: all 0.15s ease; }
+  .fence-box:hover .hdr-btn, .hdr-btn.active { opacity: 1; }
+  .hdr-btn:hover { background: rgba(255,255,255,0.16); color: #fff; }
+  .fence-body { padding: 12px; display: grid; overflow-y: auto; flex: 1; align-content: start; }
+  .fence-body::-webkit-scrollbar { width: 4px; }
+  .fence-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.25); border-radius: 4px; }
+  .icon-card { display: flex; flex-direction: column; align-items: center; padding: 7px 4px; border-radius: 10px; cursor: pointer; transition: background 0.14s ease, transform 0.14s ease, box-shadow 0.14s ease; border: 1px solid transparent; position: relative; }
+  .icon-card:hover { background: rgba(255,255,255,0.13); transform: translateY(-2px); }
+  .icon-card.dragging-source { opacity: 0.35; transform: scale(0.95); }
+  .icon-card.insert-target { border-left: 2px solid #38bdf8; background: rgba(56,189,248,0.16); }
+  .icon-card.folder-drop-target { background: rgba(52,211,153,0.26)  !important; border: 1px dashed #34d399  !important; box-shadow: 0 0 14px rgba(52,211,153,0.45); transform: scale(1.06); }
+  .icon-img { object-fit: contain; margin-bottom: 5px; filter: drop-shadow(0 4px 8px rgba(0,0,0,0.45)); pointer-events: none; }
+  .icon-glyph { border-radius: 10px; display: flex; align-items: center; justify-content: center; margin-bottom: 5px; background: linear-gradient(135deg,rgba(255,255,255,0.18),rgba(255,255,255,0.06)); border: 1px solid rgba(255,255,255,0.14); pointer-events: none; }
+  .icon-name { font-size: 11px; text-align: center; line-height: 1.28; width: 100%; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-all; text-shadow: 0 1px 3px rgba(0,0,0,0.92); pointer-events: none; }
+  .hide-labels .icon-name { display: none; }
+  .hide-labels .icon-img, .hide-labels .icon-glyph { margin-bottom: 0; }
+  #drag-ghost { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 5000; display: none; flex-direction: column; align-items: center; padding: 8px 10px; border-radius: 12px; background: rgba(24,24,32,0.88); border: 1px solid #38bdf8; box-shadow: 0 14px 32px rgba(0,0,0,0.55); transform: translate3d(-9999px,-9999px,0); }
+  #drag-ghost-badge { margin-top: 4px; font-size: 10px; padding: 1px 7px; border-radius: 99px; background: rgba(56,189,248,0.22); color: #7dd3fc; white-space: nowrap; }
+  #control-pill { position: fixed; top: 14px; right: 18px; pointer-events: auto; display: flex; align-items: center; gap: 3px; padding: 5px 9px; border-radius: 99px; background: rgba(24,24,32,0.72); backdrop-filter: blur(22px); border: 1px solid rgba(255,255,255,0.18); box-shadow: 0 8px 24px rgba(0,0,0,0.35); z-index: 1000; transition: all 0.25s cubic-bezier(0.22,1,0.36,1); }
+  #control-pill.auto-collapsed { padding: 6px 12px; background: rgba(24,24,32,0.42); border-color: rgba(255,255,255,0.14); }
+  #control-pill.auto-collapsed .pill-collapsible { display: none; }
+  #pill-handle { display: none; font-size: 12px; color: rgba(255,255,255,0.85); cursor: pointer; align-items: center; gap: 5px; }
+  #control-pill.auto-collapsed #pill-handle { display: flex; }
+  .pill-btn { background: transparent; border: none; color: var(--text-main); font-size: 12px; padding: 5px 9px; border-radius: 99px; cursor: pointer; transition: background 0.15s ease; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .pill-btn:hover { background: rgba(255,255,255,0.15); }
+  .pill-btn.primary { background: rgba(56,189,248,0.22); color: #7dd3fc; }
+  .pill-btn.primary:hover { background: rgba(56,189,248,0.35); }
+  .pill-btn.active { background: rgba(52,211,153,0.24); color: #6ee7b7; }
+  .pill-btn.danger:hover { background: rgba(239,68,68,0.45); }
+  #search-bar { position: fixed; top: 14px; left: 50%; transform: translateX(-50%) translateY(-80px); pointer-events: auto; width: 370px; padding: 7px 14px; border-radius: 99px; background: rgba(24,24,32,0.78); backdrop-filter: blur(24px); border: 1px solid rgba(255,255,255,0.24); box-shadow: 0 12px 32px rgba(0,0,0,0.45); display: flex; align-items: center; gap: 8px; opacity: 0; transition: all 0.22s cubic-bezier(0.22,1,0.36,1); z-index: 999; }
+  #search-bar.active { transform: translateX(-50%) translateY(0); opacity: 1; }
+  #search-input { flex: 1; background: transparent; border: none; outline: none; color: #fff; font-size: 13px; }
+  #toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(40px); background: rgba(24,24,32,0.92); border: 1px solid rgba(56,189,248,0.45); color: #fff; padding: 8px 18px; border-radius: 99px; font-size: 12px; opacity: 0; pointer-events: none; transition: all 0.25s ease; z-index: 4000; }
+  #toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+  #modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.35); backdrop-filter: blur(4px); display: none; align-items: center; justify-content: center; pointer-events: auto; z-index: 2000; }
+  #modal-overlay.open { display: flex; }
+  .diy-modal { width: 410px; background: rgba(24,24,32,0.94); backdrop-filter: blur(28px); border: 1px solid rgba(255,255,255,0.2); border-radius: 18px; padding: 20px; box-shadow: 0 24px 60px rgba(0,0,0,0.6); display: flex; flex-direction: column; gap: 12px; }
+  .diy-modal h3 { font-size: 15px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+  .form-row { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-sub); }
+  .form-row-inline { display: flex; align-items: center; justify-content: space-between; font-size: 12px; }
+  .diy-input { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16); border-radius: 8px; padding: 7px 10px; color: #fff; font-size: 13px; outline: none; }
+  .diy-input:focus { border-color: var(--accent); }
+  .color-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .color-swatches { display: flex; gap: 7px; flex-wrap: wrap; }
+  .swatch { width: 24px; height: 24px; border-radius: 50%; cursor: pointer; border: 2px solid rgba(255,255,255,0.22); transition: transform 0.15s; }
+  .swatch.active { border-color: #38bdf8; transform: scale(1.16); }
+  #diy-custom-color { width: 26px; height: 26px; padding: 0; border: none; border-radius: 50%; background: transparent; cursor: pointer; }
+  #diy-custom-color::-webkit-color-swatch-wrapper { padding: 0; }
+  #diy-custom-color::-webkit-color-swatch { border: 2px solid rgba(255,255,255,0.35); border-radius: 50%; }
+  .seg-group { display: flex; gap: 6px; }
+  .seg-btn { flex: 1; padding: 6px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.06); color: #fff; font-size: 12px; cursor: pointer; }
+  .seg-btn.active { background: rgba(56,189,248,0.28); border-color: var(--accent); }
+  .modal-footer { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: 4px; }
+  .btn-solid { padding: 7px 12px; border-radius: 8px; border: none; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .btn-mini { padding: 4px 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.08); color: var(--text-main); font-size: 11px; cursor: pointer; }
+  .btn-mini:hover { background: rgba(255,255,255,0.16); }
+  .btn-save { background: #38bdf8; color: #0f172a; }
+  .btn-cancel { background: rgba(255,255,255,0.12); color: #fff; }
+  .btn-del { background: rgba(239,68,68,0.25); color: #fca5a5; }
+  .btn-sync { background: rgba(56,189,248,0.16); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.3); }
+  #ctx-menu { position: fixed; min-width: 185px; background: rgba(24,24,32,0.94); backdrop-filter: blur(24px); border: 1px solid rgba(255,255,255,0.2); border-radius: 12px; padding: 5px; box-shadow: 0 12px 32px rgba(0,0,0,0.5); display: none; flex-direction: column; gap: 2px; pointer-events: auto; z-index: 3000; }
+  .ctx-item { padding: 7px 12px; font-size: 12px; border-radius: 7px; cursor: pointer; display: flex; align-items: center; gap: 8px; }
+  .ctx-item:hover { background: rgba(255,255,255,0.14); }
+  .ctx-item.danger { color: #fca5a5; }
+  .ctx-item.danger:hover { background: rgba(239,68,68,0.28); }
+  .ctx-sep { height: 1px; background: rgba(255,255,255,0.1); margin: 3px 6px; }
+</style>
+</head>
+<body>
+  <div id="peek-backdrop" title="点击空白处退回桌面底层"></div>
+  <div id="guide-v" class="snap-guide"></div>
+  <div id="guide-h" class="snap-guide"></div>
+  <div id="toast"></div>
+  <div id="drag-ghost"><div id="drag-ghost-icon"></div><div id="drag-ghost-badge">拖动中</div></div>
+
+  <div id="search-bar" class="active">
+    <span>🔍</span>
+    <input id="search-input" type="text" placeholder="搜索应用或文件 (Alt+F 随时呼出 / Enter 打开)..." />
+    <button id="btn-close-search" title="隐藏搜索框" style="background:transparent;border:none;color:rgba(255,255,255,0.65);cursor:pointer;font-size:13px;padding:2px 6px;border-radius:50%;">✕</button>
+  </div>
+
+  <div id="control-pill">
+    <div id="pill-handle"><span>✦ DeskAura</span></div>
+    <button class="pill-btn primary pill-collapsible" id="btn-add-box">＋ 新建盒子</button>
+    <button class="pill-btn pill-collapsible" id="btn-arrange" title="一键整齐排列所有盒子">📐 整理</button>
+    <button class="pill-btn pill-collapsible" id="btn-desk-icons" title="隐藏或恢复 Windows 原桌面图标">🖥️ 隐藏原图标</button>
+    <button class="pill-btn pill-collapsible" id="btn-search" title="Alt+F">🔍 搜索</button>
+    <button class="pill-btn pill-collapsible" id="btn-toggle" title="Alt+H">👁️ 显隐</button>
+    <button class="pill-btn pill-collapsible" id="btn-settings" title="设置与备份">⚙️ 设置</button>
+    <button class="pill-btn pill-collapsible" id="btn-refresh" title="清理缓存并刷新">🔄 刷新</button>
+    <button class="pill-btn danger pill-collapsible" id="btn-quit">✕ 退出</button>
+  </div>
+
+  <div id="desktop-stage"></div>
+
+  <div id="modal-overlay">
+    <div class="diy-modal" id="diy-modal">
+      <h3 id="modal-title">🎨 自定义分类盒子</h3>
+      <div class="form-row">
+        <label>盒子名称与图标</label>
+        <div style="display:flex; gap:8px;">
+          <input class="diy-input" id="diy-icon" style="width:52px; text-align:center;" maxlength="2" value="📦" />
+          <input class="diy-input" id="diy-name" style="flex:1;" placeholder="例如：设计工具 / 游戏库" />
+        </div>
+      </div>
+      <div class="form-row" id="portal-row">
+        <label>类型（自动分类规则 或 映射本地文件夹传送门）</label>
+        <div style="display:flex; gap:8px;">
+          <input class="diy-input" id="diy-exts" style="flex:1;" placeholder="后缀规则，如: psd,ai,fig (留空为手动)" />
+          <button class="btn-solid btn-cancel" id="btn-pick-portal" type="button">📂 映射文件夹</button>
+        </div>
+        <div id="portal-path-label" style="font-size:11px; color:#38bdf8; display:none;"></div>
+      </div>
+      <div class="form-row">
+        <div class="form-row-inline">
+          <label>玻璃底色（默认高级深灰，支持任意自定义）</label>
+          <button class="btn-mini" id="btn-reset-color" type="button">恢复默认深灰</button>
+        </div>
+        <div class="color-row">
+          <div class="color-swatches" id="diy-swatches"></div>
+          <input type="color" id="diy-custom-color" value="#181820" title="自由调色盘" />
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-row-inline"><span>背景不透明度</span><span id="val-opacity">50%</span></div>
+        <input type="range" id="diy-opacity" min="10" max="90" value="50" />
+      </div>
+      <div class="form-row">
+        <div class="form-row-inline"><span>边框圆角</span><span id="val-radius">16px</span></div>
+        <input type="range" id="diy-radius" min="0" max="28" value="16" />
+      </div>
+      <div class="form-row">
+        <label>图标尺寸</label>
+        <div class="seg-group" id="diy-iconsize">
+          <button class="seg-btn" data-size="36">小 (36px)</button>
+          <button class="seg-btn active" data-size="44">标准 (44px)</button>
+          <button class="seg-btn" data-size="56">大 (56px)</button>
+        </div>
+      </div>
+      <div class="form-row">
+        <label>网格排列密度</label>
+        <div class="seg-group" id="diy-density">
+          <button class="seg-btn" data-density="compact">紧凑</button>
+          <button class="seg-btn active" data-density="normal">舒适</button>
+          <button class="seg-btn" data-density="spacious">宽松</button>
+        </div>
+      </div>
+      <div class="form-row-inline">
+        <span>极简模式（隐藏图标下方文字）</span>
+        <input type="checkbox" id="diy-hidelabels" />
+      </div>
+      <div class="modal-footer">
+        <div style="display:flex; gap:6px;">
+          <button class="btn-solid btn-del" id="btn-diy-delete" type="button">删除</button>
+          <button class="btn-solid btn-sync" id="btn-diy-apply-all" type="button">应用外观到全部</button>
+        </div>
+        <div style="display:flex; gap:6px;">
+          <button class="btn-solid btn-cancel" id="btn-diy-cancel" type="button">取消</button>
+          <button class="btn-solid btn-save" id="btn-diy-save" type="button">保存</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="diy-modal" id="sys-modal" style="display:none; width:390px;">
+      <h3>⚙️ DeskAura 系统与备份设置</h3>
+      <div class="form-row-inline"><span>开机自动启动 DeskAura</span><input type="checkbox" id="chk-autostart" /></div>
+      <div class="form-row-inline"><span>隐藏 Windows 系统原桌面图标</span><input type="checkbox" id="chk-hide-desk-icons" /></div>
+      <div class="form-row-inline"><span>顶部工具栏自动隐身（鼠标靠近展开）</span><input type="checkbox" id="chk-auto-pill" /></div>
+      <div class="form-row" style="margin-top:4px;">
+        <label>布局与分类规则备份（防重装丢失）</label>
+        <div style="display:flex; gap:8px;">
+          <button class="btn-solid btn-sync" id="btn-export-cfg" style="flex:1;" type="button">📤 导出备份到桌面</button>
+          <button class="btn-solid btn-cancel" id="btn-import-cfg" style="flex:1;" type="button">📥 导入恢复配置</button>
+        </div>
+      </div>
+      <div style="font-size:11px; color:var(--text-sub); line-height:1.5;">
+        全局热键：<b>Alt+Space</b> 顶层呼出/退回 · <b>Alt+F</b> 全局搜索 · <b>Alt+H</b> 显隐盒子
+      </div>
+      <div class="modal-footer" style="justify-content:flex-end;">
+        <button class="btn-solid btn-save" id="btn-sys-close" type="button">完成</button>
+      </div>
+    </div>
+
+    <div class="diy-modal" id="rename-modal" style="display:none; width:340px;">
+      <h3>✏️ 重命名项目</h3>
+      <input class="diy-input" id="rename-input" placeholder="输入新名称..." />
+      <div class="modal-footer" style="justify-content:flex-end;">
+        <button class="btn-solid btn-cancel" id="btn-rename-cancel" type="button">取消</button>
+        <button class="btn-solid btn-save" id="btn-rename-confirm" type="button">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="ctx-menu"></div>
+
+<script>
+  const invoke = window.__TAURI__?.core?.invoke;
+  const listen = window.__TAURI__?.event?.listen;
+
+  const DEFAULT_GLASS_COLOR = '#181820';
+  const DEFAULT_GLASS_OPACITY = 0.50;
+  const PRESET_COLORS = [
+    { hex: '#181820', label: '默认高级深灰玻璃' }, { hex: '#1e293b', label: '岩板灰蓝' },
+    { hex: '#0f172a', label: '午夜深蓝' }, { hex: '#1e1b4b', label: '星夜靛紫' },
+    { hex: '#134e4a', label: '翡翠墨绿' }, { hex: '#3f1d2e', label: '暗夜酒红' },
+    { hex: '#27272a', label: '石墨炭黑' }, { hex: '#0c4a6e', label: '深海蔚蓝' }
+  ];
+
+  const DEFAULT_BOXES = [
+    { id: 'apps',  title: '常用应用', icon: '⚡', x: 40,  y: 64,  w: 340, h: 310, color: DEFAULT_GLASS_COLOR, opacity: DEFAULT_GLASS_OPACITY, radius: 16, iconSize: 44, density: 'normal', hideLabels: false, locked: false, collapsed: false, sortBy: 'manual', customOrder: [], exts: ['lnk', 'exe', 'url'], portalPath: '' },
+    { id: 'docs',  title: '文档资料', icon: '📄', x: 400, y: 64,  w: 340, h: 310, color: DEFAULT_GLASS_COLOR, opacity: DEFAULT_GLASS_OPACITY, radius: 16, iconSize: 44, density: 'normal', hideLabels: false, locked: false, collapsed: false, sortBy: 'manual', customOrder: [], exts: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'md'], portalPath: '' },
+    { id: 'media', title: '媒体素材', icon: '🎨', x: 40,  y: 396, w: 340, h: 300, color: DEFAULT_GLASS_COLOR, opacity: DEFAULT_GLASS_OPACITY, radius: 16, iconSize: 44, density: 'normal', hideLabels: false, locked: false, collapsed: false, sortBy: 'manual', customOrder: [], exts: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'mp4', 'mp3', 'svg'], portalPath: '' },
+    { id: 'other', title: '文件夹与其他', icon: '📁', x: 400, y: 396, w: 340, h: 300, color: DEFAULT_GLASS_COLOR, opacity: DEFAULT_GLASS_OPACITY, radius: 16, iconSize: 44, density: 'normal', hideLabels: false, locked: false, collapsed: false, sortBy: 'manual', customOrder: [], exts: [], portalPath: '' }
+  ];
+
+  let boxes = JSON.parse(localStorage.getItem('deskaura_boxes_v2') || 'null') || DEFAULT_BOXES;
+  let manualMap = JSON.parse(localStorage.getItem('deskaura_manual_map') || '{}');
+  let hideNativeDeskIcons = localStorage.getItem('deskaura_hide_desk_icons') === '1';
+  let autoCollapsePill = localStorage.getItem('deskaura_auto_pill') === '1';
+
+  let desktopItems = [];
+  let portalCache = {};
+  let modalOpen = false;
+  let isPeeking = false;
+  let editingBoxId = null;
+  let pickedPortalPath = '';
+  let renamingTarget = null;
+
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => t.classList.remove('show'), 2600);
+  }
+
+  function saveState() {
+    localStorage.setItem('deskaura_boxes_v2', JSON.stringify(boxes));
+    localStorage.setItem('deskaura_manual_map', JSON.stringify(manualMap));
+    localStorage.setItem('deskaura_hide_desk_icons', hideNativeDeskIcons ? '1' : '0');
+    localStorage.setItem('deskaura_auto_pill', autoCollapsePill ? '1' : '0');
+  }
+
+  function hexToRgba(hex, alpha) {
+    const clean = (hex || DEFAULT_GLASS_COLOR).replace('#', '');
+    const bigint = parseInt(clean, 16);
+    return `rgba(${(bigint >> 16) & 255}, ${(bigint >> 8) & 255}, ${bigint & 255}, ${alpha})`;
+  }
+
+  function syncHitRects() {
+    if (!invoke || modalOpen || isPeeking) return;
+    const rects = [];
+    const pad = 6;
+    const pill = document.getElementById('control-pill');
+    if (pill) { const r = pill.getBoundingClientRect(); rects.push({ x: r.left - pad, y: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 }); }
+    const sb = document.getElementById('search-bar');
+    if (sb && sb.classList.contains('active')) { const r = sb.getBoundingClientRect(); rects.push({ x: r.left - pad, y: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 }); }
+    const ctx = document.getElementById('ctx-menu');
+    if (ctx && ctx.style.display === 'flex') { const r = ctx.getBoundingClientRect(); rects.push({ x: r.left - pad, y: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 }); }
+    const stage = document.getElementById('desktop-stage');
+    if (stage && !stage.classList.contains('hidden-mode')) {
+      document.querySelectorAll('.fence-box').forEach(el => {
+        const r = el.getBoundingClientRect();
+        rects.push({ x: r.left - pad, y: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 });
+      });
+    }
+    invoke('update_hit_rects', { rects });
+  }
+
+  function getFallbackGlyph(item) {
+    if (item.is_dir) return '📁';
+    const map = { lnk: '🚀', exe: '⚙️', pdf: '📕', doc: '📘', docx: '📘', xls: '📗', xlsx: '📗', png: '🖼️', jpg: '🖼️', mp4: '🎬', zip: '📦', rar: '📦', txt: '📝', md: '📝' };
+    return map[item.ext] || '📄';
+  }
+
+  function sortBoxItems(list, box) {
+    const mode = box.sortBy || 'manual';
+    const arr = [...list];
+    if (mode === 'name') arr.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
+    else if (mode === 'ext') arr.sort((a, b) => (a.is_dir === b.is_dir ? a.ext.localeCompare(b.ext) : a.is_dir ? -1 : 1));
+    else if (mode === 'time') arr.sort((a, b) => (b.modified || 0) - (a.modified || 0));
+    else if (box.customOrder && box.customOrder.length > 0) {
+      const idxMap = new Map(box.customOrder.map((p, idx) => [p, idx]));
+      arr.sort((a, b) => (idxMap.has(a.path) ? idxMap.get(a.path) : 99999) - (idxMap.has(b.path) ? idxMap.get(b.path) : 99999));
+    }
+    return arr;
+  }
+
+  function classifyDesktopItems(items) {
+    const groups = {};
+    boxes.forEach(b => { if (!b.portalPath) groups[b.id] = []; });
+    const fallbackBox = boxes.find(b => !b.portalPath && b.id === 'other') || boxes.find(b => !b.portalPath) || boxes[0];
+    items.forEach(item => {
+      const manualBoxId = manualMap[item.path];
+      if (manualBoxId && groups[manualBoxId]) { groups[manualBoxId].push(item); return; }
+      if (item.is_dir) { if (fallbackBox && groups[fallbackBox.id]) groups[fallbackBox.id].push(item); return; }
+      const match = boxes.find(b => !b.portalPath && b.exts && b.exts.includes(item.ext));
+      const targetId = match ? match.id : (fallbackBox ? fallbackBox.id : null);
+      if (targetId && groups[targetId]) groups[targetId].push(item);
+    });
+    return groups;
+  }
+
+  // ================= 纯指针图标拖拽系统（绕过 WebView2 原生拖拽限制） =================
+  function startPointerIconDrag(e, item, sourceBox, sourceCard, currentList) {
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let active = false;
+    let hoverCard = null;
+    let hoverBoxEl = null;
+
+    const ghost = document.getElementById('drag-ghost');
+    const ghostIcon = document.getElementById('drag-ghost-icon');
+    const ghostBadge = document.getElementById('drag-ghost-badge');
+
+    const clearHighlights = () => {
+      if (hoverCard) { hoverCard.classList.remove('insert-target', 'folder-drop-target'); hoverCard = null; }
+      if (hoverBoxEl) { hoverBoxEl.classList.remove('drag-over'); hoverBoxEl = null; }
+    };
+
+    const onMove = (ev) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!active) {
+        if (Math.hypot(dx, dy) < 6) return;
+        active = true;
+        if (invoke) invoke('set_interacting', { active: true });
+        sourceCard.classList.add('dragging-source');
+        ghostIcon.innerHTML = item.icon_data
+          ? `<img style="width:40px;height:40px;object-fit:contain;" src="${item.icon_data}" />`
+          : `<span style="font-size:28px;">${getFallbackGlyph(item)}</span>`;
+        ghostBadge.textContent = item.name;
+        ghost.style.display = 'flex';
+      }
+
+      ghost.style.transform = `translate3d(${ev.clientX + 14}px, ${ev.clientY + 14}px, 0)`;
+      clearHighlights();
+
+      const under = document.elementFromPoint(ev.clientX, ev.clientY);
+      if (!under) return;
+
+      const targetCard = under.closest('.icon-card');
+      const targetBoxEl = under.closest('.fence-box');
+
+      if (targetCard && targetCard !== sourceCard) {
+        const isDir = targetCard.dataset.isDir === '1';
+        const targetBoxId = targetCard.dataset.boxId;
+        if (isDir) {
+          hoverCard = targetCard;
+          hoverCard.classList.add('folder-drop-target');
+          ghostBadge.textContent = `📂 移入「${targetCard.dataset.name}」`;
+          return;
+        } else if (targetBoxId === sourceBox.id) {
+          hoverCard = targetCard;
+          hoverCard.classList.add('insert-target');
+          ghostBadge.textContent = `⇅ 调整顺序`;
+          return;
+        }
+      }
+
+      if (targetBoxEl && targetBoxEl.dataset.id !== sourceBox.id) {
+        hoverBoxEl = targetBoxEl;
+        hoverBoxEl.classList.add('drag-over');
+        const tBox = boxes.find(b => b.id === targetBoxEl.dataset.id);
+        if (tBox) {
+          ghostBadge.textContent = tBox.portalPath ? `📦 移入磁盘「${tBox.title}」` : `➡️ 归类到「${tBox.title}」`;
+        }
+      } else {
+        ghostBadge.textContent = item.name;
+      }
+    };
+
+    const onUp = async () => {
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+      if (!active) return;
+
+      ghost.style.display = 'none';
+      sourceCard.classList.remove('dragging-source');
+
+      const finalCard = hoverCard;
+      const finalBoxEl = hoverBoxEl;
+      clearHighlights();
+
+      if (invoke) invoke('set_interacting', { active: false });
+
+      if (finalCard) {
+        const isDir = finalCard.dataset.isDir === '1';
+        const targetPath = finalCard.dataset.path;
+        const targetName = finalCard.dataset.name;
+        const targetBoxId = finalCard.dataset.boxId;
+
+        if (isDir && invoke) {
+          try {
+            await invoke('move_item_to_folder', { srcPath: item.path, targetDir: targetPath });
+            showToast(`已移入文件夹「${targetName}」`);
+            await init();
+          } catch (err) {
+            showToast('移动失败：' + err);
+          }
+          return;
+        }
+
+        if (targetBoxId === sourceBox.id) {
+          const order = currentList.map(i => i.path).filter(p => p !== item.path);
+          const idx = order.indexOf(targetPath);
+          order.splice(idx >= 0 ? idx : order.length, 0, item.path);
+          sourceBox.sortBy = 'manual';
+          sourceBox.customOrder = order;
+          saveState();
+          renderDesktop(document.getElementById('search-input').value);
+          return;
+        }
+      }
+
+      if (finalBoxEl) {
+        const targetBox = boxes.find(b => b.id === finalBoxEl.dataset.id);
+        if (targetBox) {
+          if (targetBox.portalPath) {
+            if (invoke) {
+              try {
+                await invoke('move_item_to_folder', { srcPath: item.path, targetDir: targetBox.portalPath });
+                showToast(`已将文件移入「${targetBox.title}」`);
+                await init();
+              } catch (err) {
+                showToast('移动失败：' + err);
+              }
+            }
+          } else {
+            manualMap[item.path] = targetBox.id;
+            saveState();
+            showToast(`已移至「${targetBox.title}」`);
+            renderDesktop(document.getElementById('search-input').value);
+          }
+          return;
+        }
+      }
+
+      syncHitRects();
+    };
+
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  }
+
+  function renderDesktop(filterText = '') {
+    const stage = document.getElementById('desktop-stage');
+    stage.innerHTML = '';
+
+    const q = filterText.trim().toLowerCase();
+    const allGroups = classifyDesktopItems(desktopItems);
+    const filteredGroups = q
+      ? classifyDesktopItems(desktopItems.filter(i => i.name.toLowerCase().includes(q)))
+      : allGroups;
+
+    boxes.forEach(box => {
+      const el = document.createElement('div');
+      el.className = 'fence-box' + (box.collapsed ? ' collapsed' : '') + (box.locked ? ' locked' : '') + (box.hideLabels ? ' hide-labels' : '');
+      el.dataset.id = box.id;
+
+      el.style.transform = `translate3d(${box.x}px, ${box.y}px, 0)`;
+      el.style.width = (box.w || 340) + 'px';
+      if (!box.collapsed) el.style.height = (box.h || 300) + 'px';
+      el.style.background = hexToRgba(box.color || DEFAULT_GLASS_COLOR, box.opacity ?? DEFAULT_GLASS_OPACITY);
+      el.style.borderRadius = (box.radius ?? 16) + 'px';
+
+      let rawList = [];
+      let totalCount = 0;
+      if (box.portalPath) {
+        const raw = portalCache[box.id] || [];
+        totalCount = raw.length;
+        rawList = q ? raw.filter(i => i.name.toLowerCase().includes(q)) : raw;
+      } else {
+        totalCount = (allGroups[box.id] || []).length;
+        rawList = filteredGroups[box.id] || [];
+      }
+      const list = sortBoxItems(rawList, box);
+
+      const iconSize = box.iconSize || 44;
+      const density = box.density || 'normal';
+      const padAdd = density === 'compact' ? 20 : density === 'spacious' ? 40 : 30;
+      const gridGap = density === 'compact' ? '6px 4px' : density === 'spacious' ? '14px 10px' : '10px 6px';
+      const colWidth = iconSize + padAdd;
+
+      const isDefaultColor = !box.color || box.color.toLowerCase() === DEFAULT_GLASS_COLOR;
+      const dotColor = isDefaultColor ? '#38bdf8' : box.color;
+      const badgeText = q ? `${list.length} / ${totalCount}` : `${totalCount}`;
+      const sortLabels = { manual: '手动排序', name: '按名称', ext: '按类型', time: '按修改时间' };
+
+      el.innerHTML = `
+        <div class="fence-header">
+          <div class="fence-title">
+            <span class="tint-dot" style="background:${dotColor}; filter:brightness(1.4);"></span>
+            <span>${box.icon || '📁'}</span>
+            <span>${box.title}</span>
+            ${box.portalPath ? '<span style="font-size:10px;opacity:0.65;">[传送门]</span>' : ''}
+          </div>
+          <div class="fence-actions">
+            <span class="fence-badge">${badgeText}</span>
+            <button class="hdr-btn btn-sort" title="切换排序（当前：${sortLabels[box.sortBy || 'manual']}）">⇅</button>
+            <button class="hdr-btn btn-lock ${box.locked ? 'active' : ''}" title="${box.locked ? '解锁位置' : '锁定位置'}">${box.locked ? '🔒' : '🔓'}</button>
+            <button class="hdr-btn btn-diy" title="DIY 外观与规则">🎨</button>
+          </div>
+        </div>
+        <div class="fence-body" style="grid-template-columns: repeat(auto-fill, minmax(${colWidth}px, 1fr)); gap: ${gridGap};"></div>
+      `;
+
+      const body = el.querySelector('.fence-body');
+      list.forEach(item => {
+        const card = document.createElement('div');
+        card.className = 'icon-card';
+        card.title = item.name + (item.is_dir ? '（可直接拖入文件到此文件夹）' : '') + '\n' + item.path;
+        card.dataset.path = item.path;
+        card.dataset.name = item.name;
+        card.dataset.isDir = item.is_dir ? '1' : '0';
+        card.dataset.boxId = box.id;
+
+        const iconHtml = item.icon_data
+          ? `<img class="icon-img" style="width:${iconSize}px;height:${iconSize}px;" src="${item.icon_data}" alt="" />`
+          : `<div class="icon-glyph" style="width:${iconSize}px;height:${iconSize}px;font-size:${Math.round(iconSize*0.5)}px;">${getFallbackGlyph(item)}</div>`;
+
+        card.innerHTML = `${iconHtml}<div class="icon-name">${item.name}</div>`;
+
+        card.addEventListener('mousedown', (e) => {
+          if (e.button !== 0) return;
+          e.stopPropagation();
+          startPointerIconDrag(e, item, box, card, list);
+        });
+
+        card.addEventListener('dblclick', (e) => {
+          e.stopPropagation();
+          if (invoke) invoke('open_item', { path: item.path });
+        });
+
+        card.addEventListener('contextmenu', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          showContextMenu(e.clientX, e.clientY, item, box);
+        });
+
+        body.appendChild(card);
+      });
+
+      el.querySelector('.btn-sort').addEventListener('click', (e) => {
+        e.stopPropagation();
+        const cycle = ['manual', 'name', 'ext', 'time'];
+        const names = { manual: '手动排序', name: '按名称排序', ext: '按类型排序', time: '按修改时间排序' };
+        const next = cycle[(cycle.indexOf(box.sortBy || 'manual') + 1) % cycle.length];
+        box.sortBy = next;
+        saveState();
+        showToast(`「${box.title}」已切换为${names[next]}`);
+        renderDesktop(document.getElementById('search-input').value);
+      });
+
+      el.querySelector('.btn-lock').addEventListener('click', (e) => {
+        e.stopPropagation();
+        box.locked = !box.locked;
+        saveState();
+        renderDesktop(document.getElementById('search-input').value);
+      });
+
+      el.querySelector('.btn-diy').addEventListener('click', (e) => {
+        e.stopPropagation();
+        openDiyModal(box);
+      });
+
+      const header = el.querySelector('.fence-header');
+      header.addEventListener('dblclick', (e) => {
+        if (e.target.closest('.hdr-btn')) return;
+        e.stopPropagation();
+        box.collapsed = !box.collapsed;
+        saveState();
+        renderDesktop(document.getElementById('search-input').value);
+      });
+
+      header.addEventListener('mousedown', (e) => {
+        if (e.button !== 0 || e.target.closest('.hdr-btn') || box.locked) return;
+        e.preventDefault();
+
+        const startMouseX = e.clientX;
+        const startMouseY = e.clientY;
+        const origX = box.x;
+        const origY = box.y;
+        const curW = el.offsetWidth;
+        const curH = el.offsetHeight;
+        let curX = origX;
+        let curY = origY;
+        let rafPending = false;
+
+        if (invoke) invoke('set_interacting', { active: true });
+        el.classList.add('dragging');
+
+        const otherEdgesX = [16, window.innerWidth - 16];
+        const otherEdgesY = [16, window.innerHeight - 16];
+        boxes.forEach(other => {
+          if (other.id === box.id) return;
+          otherEdgesX.push(other.x, other.x + (other.w || 340));
+          otherEdgesY.push(other.y, other.y + (other.collapsed ? 42 : (other.h || 300)));
+        });
+
+        const guideV = document.getElementById('guide-v');
+        const guideH = document.getElementById('guide-h');
+        const SNAP_DIST = 10;
+
+        const onMove = (ev) => {
+          let nextX = Math.max(0, Math.min(window.innerWidth - curW, origX + (ev.clientX - startMouseX)));
+          let nextY = Math.max(0, Math.min(window.innerHeight - 42, origY + (ev.clientY - startMouseY)));
+          let snappedV = null, snappedH = null;
+
+          for (const edge of otherEdgesX) {
+            if (Math.abs(nextX - edge) < SNAP_DIST) { nextX = edge; snappedV = edge; break; }
+            if (Math.abs(nextX + curW - edge) < SNAP_DIST) { nextX = edge - curW; snappedV = edge; break; }
+          }
+          for (const edge of otherEdgesY) {
+            if (Math.abs(nextY - edge) < SNAP_DIST) { nextY = edge; snappedH = edge; break; }
+            if (Math.abs(nextY + curH - edge) < SNAP_DIST) { nextY = edge - curH; snappedH = edge; break; }
+          }
+
+          curX = Math.round(nextX);
+          curY = Math.round(nextY);
+
+          if (!rafPending) {
+            rafPending = true;
+            requestAnimationFrame(() => {
+              el.style.transform = `translate3d(${curX}px, ${curY}px, 0)`;
+              if (snappedV !== null) { guideV.style.left = snappedV + 'px'; guideV.style.display = 'block'; } else { guideV.style.display = 'none'; }
+              if (snappedH !== null) { guideH.style.top = snappedH + 'px'; guideH.style.display = 'block'; } else { guideH.style.display = 'none'; }
+              rafPending = false;
+            });
+          }
+        };
+
+        const onUp = () => {
+          document.removeEventListener('mousemove', onMove);
+          document.removeEventListener('mouseup', onUp);
+          el.classList.remove('dragging');
+          guideV.style.display = 'none';
+          guideH.style.display = 'none';
+          box.x = curX;
+          box.y = curY;
+          saveState();
+          if (invoke) invoke('set_interacting', { active: false });
+          syncHitRects();
+        };
+
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', onUp);
+      });
+
+      el.addEventListener('mouseup', () => {
+        if (!box.collapsed && (el.offsetWidth !== box.w || el.offsetHeight !== box.h)) {
+          box.w = el.offsetWidth;
+          box.h = el.offsetHeight;
+          saveState();
+          syncHitRects();
+        }
+      });
+
+      stage.appendChild(el);
+    });
+
+    requestAnimationFrame(syncHitRects);
+  }
+
+  const overlay = document.getElementById('modal-overlay');
+  const diyModal = document.getElementById('diy-modal');
+  const sysModal = document.getElementById('sys-modal');
+  const renameModal = document.getElementById('rename-modal');
+  const customColorPicker = document.getElementById('diy-custom-color');
+  let selectedColor = DEFAULT_GLASS_COLOR;
+  let selectedIconSize = 44;
+  let selectedDensity = 'normal';
+
+  function showModalPanel(panel) {
+    modalOpen = true;
+    diyModal.style.display = panel === 'diy' ? 'flex' : 'none';
+    sysModal.style.display = panel === 'sys' ? 'flex' : 'none';
+    renameModal.style.display = panel === 'rename' ? 'flex' : 'none';
+    if (invoke) { invoke('set_interacting', { active: true }); invoke('focus_window'); }
+    overlay.classList.add('open');
+  }
+
+  function closeModal() {
+    modalOpen = false;
+    overlay.classList.remove('open');
+    if (invoke) invoke('set_interacting', { active: false });
+    syncHitRects();
+  }
+
+  function renderSwatches() {
+    const wrap = document.getElementById('diy-swatches');
+    wrap.innerHTML = '';
+    PRESET_COLORS.forEach(item => {
+      const s = document.createElement('div');
+      s.className = 'swatch' + (item.hex.toLowerCase() === selectedColor.toLowerCase() ? ' active' : '');
+      s.style.background = item.hex;
+      s.title = item.label;
+      s.addEventListener('click', () => { selectedColor = item.hex; customColorPicker.value = item.hex; renderSwatches(); });
+      wrap.appendChild(s);
+    });
+  }
+
+  customColorPicker.addEventListener('input', (e) => { selectedColor = e.target.value; renderSwatches(); });
+  document.getElementById('btn-reset-color').addEventListener('click', () => {
+    selectedColor = DEFAULT_GLASS_COLOR; customColorPicker.value = DEFAULT_GLASS_COLOR;
+    document.getElementById('diy-opacity').value = 50; document.getElementById('val-opacity').textContent = '50%'; renderSwatches();
+  });
+  document.querySelectorAll('#diy-iconsize .seg-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      selectedIconSize = parseInt(btn.dataset.size);
+      document.querySelectorAll('#diy-iconsize .seg-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    });
+  });
+  document.querySelectorAll('#diy-density .seg-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      selectedDensity = btn.dataset.density;
+      document.querySelectorAll('#diy-density .seg-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    });
+  });
+  document.getElementById('diy-opacity').addEventListener('input', (e) => { document.getElementById('val-opacity').textContent = e.target.value + '%'; });
+  document.getElementById('diy-radius').addEventListener('input', (e) => { document.getElementById('val-radius').textContent = e.target.value + 'px'; });
+
+  document.getElementById('btn-pick-portal').addEventListener('click', async () => {
+    if (!invoke) return;
+    const folder = await invoke('pick_folder');
+    if (folder) {
+      pickedPortalPath = folder;
+      const lbl = document.getElementById('portal-path-label');
+      lbl.textContent = '已映射目录：' + folder; lbl.style.display = 'block';
+      if (!document.getElementById('diy-name').value) {
+        const parts = folder.split('\\');
+        document.getElementById('diy-name').value = parts[parts.length - 1] || '文件夹';
+        document.getElementById('diy-icon').value = '📂';
+      }
+    }
+  });
+
+  function openDiyModal(box = null) {
+    editingBoxId = box ? box.id : null;
+    pickedPortalPath = box?.portalPath || '';
+    document.getElementById('modal-title').textContent = box ? `🎨 DIY 设置：${box.title}` : '＋ 新建分类盒子';
+    document.getElementById('diy-icon').value = box?.icon || '📦';
+    document.getElementById('diy-name').value = box?.title || '';
+    document.getElementById('diy-exts').value = box?.exts ? box.exts.join(',') : '';
+    const lbl = document.getElementById('portal-path-label');
+    if (pickedPortalPath) { lbl.textContent = '已映射目录：' + pickedPortalPath; lbl.style.display = 'block'; }
+    else { lbl.style.display = 'none'; }
+    selectedColor = box?.color || DEFAULT_GLASS_COLOR;
+    customColorPicker.value = selectedColor;
+    renderSwatches();
+    const op = Math.round((box?.opacity ?? DEFAULT_GLASS_OPACITY) * 100);
+    document.getElementById('diy-opacity').value = op; document.getElementById('val-opacity').textContent = op + '%';
+    const rad = box?.radius ?? 16;
+    document.getElementById('diy-radius').value = rad; document.getElementById('val-radius').textContent = rad + 'px';
+    selectedIconSize = box?.iconSize || 44;
+    document.querySelectorAll('#diy-iconsize .seg-btn').forEach(b => b.classList.toggle('active', parseInt(b.dataset.size) === selectedIconSize));
+    selectedDensity = box?.density || 'normal';
+    document.querySelectorAll('#diy-density .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.density === selectedDensity));
+    document.getElementById('diy-hidelabels').checked = !!box?.hideLabels;
+    document.getElementById('btn-diy-delete').style.display = (box && boxes.length > 1) ? 'block' : 'none';
+    showModalPanel('diy');
+  }
+
+  async function openSysModal() {
+    if (invoke) document.getElementById('chk-autostart').checked = await invoke('get_autostart');
+    document.getElementById('chk-hide-desk-icons').checked = hideNativeDeskIcons;
+    document.getElementById('chk-auto-pill').checked = autoCollapsePill;
+    showModalPanel('sys');
+  }
+
+  function openRenameModal(item) {
+    renamingTarget = item;
+    const inp = document.getElementById('rename-input');
+    inp.value = item.name;
+    showModalPanel('rename');
+    setTimeout(() => { inp.focus(); inp.select(); }, 30);
+  }
+
+  document.getElementById('btn-diy-cancel').addEventListener('click', closeModal);
+  document.getElementById('btn-sys-close').addEventListener('click', closeModal);
+  document.getElementById('btn-rename-cancel').addEventListener('click', closeModal);
+
+  async function submitRename() {
+    if (!renamingTarget || !invoke) return;
+    const val = document.getElementById('rename-input').value.trim();
+    if (!val || val === renamingTarget.name) { closeModal(); return; }
+    try {
+      const oldPath = renamingTarget.path;
+      const newPath = await invoke('rename_item', { srcPath: oldPath, newName: val });
+      if (manualMap[oldPath]) { manualMap[newPath] = manualMap[oldPath]; delete manualMap[oldPath]; saveState(); }
+      closeModal();
+      await init();
+      showToast('已重命名为：' + val);
+    } catch (e) { showToast('重命名失败：' + e); }
+  }
+  document.getElementById('btn-rename-confirm').addEventListener('click', submitRename);
+  document.getElementById('rename-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') submitRename(); });
+
+  document.getElementById('chk-autostart').addEventListener('change', async (e) => {
+    if (invoke) { const ok = await invoke('set_autostart', { enable: e.target.checked }); showToast(ok ? '已开启开机自启动' : '已关闭开机自启动'); }
+  });
+  document.getElementById('chk-hide-desk-icons').addEventListener('change', (e) => applyNativeDesktopIconsState(e.target.checked));
+  document.getElementById('chk-auto-pill').addEventListener('change', (e) => { autoCollapsePill = e.target.checked; saveState(); applyPillAutoCollapseState(); });
+
+  document.getElementById('btn-export-cfg').addEventListener('click', async () => {
+    if (!invoke) return;
+    try {
+      const savedPath = await invoke('export_config_json', { jsonStr: JSON.stringify({ boxes, manualMap, hideNativeDeskIcons, autoCollapsePill }, null, 2) });
+      showToast('已导出备份至：' + savedPath);
+    } catch (e) { showToast('导出失败：' + e); }
+  });
+
+  document.getElementById('btn-import-cfg').addEventListener('click', async () => {
+    if (!invoke) return;
+    const raw = await invoke('import_config_json');
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed.boxes)) boxes = parsed.boxes;
+        if (parsed.manualMap) manualMap = parsed.manualMap;
+        if (typeof parsed.hideNativeDeskIcons === 'boolean') applyNativeDesktopIconsState(parsed.hideNativeDeskIcons);
+        if (typeof parsed.autoCollapsePill === 'boolean') { autoCollapsePill = parsed.autoCollapsePill; applyPillAutoCollapseState(); }
+        saveState(); closeModal(); await init(); showToast('已成功导入并恢复桌面布局');
+      } catch (e) { showToast('配置文件格式无效'); }
+    }
+  });
+
+  document.getElementById('btn-diy-delete').addEventListener('click', () => {
+    if (!editingBoxId) return;
+    boxes = boxes.filter(b => b.id !== editingBoxId);
+    Object.keys(manualMap).forEach(k => { if (manualMap[k] === editingBoxId) delete manualMap[k]; });
+    saveState(); closeModal(); init();
+  });
+
+  document.getElementById('btn-diy-apply-all').addEventListener('click', () => {
+    const opacity = parseInt(document.getElementById('diy-opacity').value) / 100;
+    const radius = parseInt(document.getElementById('diy-radius').value);
+    const hideLabels = document.getElementById('diy-hidelabels').checked;
+    boxes.forEach(b => { b.color = selectedColor; b.opacity = opacity; b.radius = radius; b.iconSize = selectedIconSize; b.density = selectedDensity; b.hideLabels = hideLabels; });
+    saveState(); closeModal(); renderDesktop(); showToast('已将外观同步应用到全部盒子');
+  });
+
+  document.getElementById('btn-diy-save').addEventListener('click', async () => {
+    const title = document.getElementById('diy-name').value.trim() || '自定义盒子';
+    const icon = document.getElementById('diy-icon').value.trim() || '📦';
+    const exts = document.getElementById('diy-exts').value.split(/[,，\s]+/).map(s => s.replace(/^\./, '').toLowerCase()).filter(Boolean);
+    const opacity = parseInt(document.getElementById('diy-opacity').value) / 100;
+    const radius = parseInt(document.getElementById('diy-radius').value);
+    const hideLabels = document.getElementById('diy-hidelabels').checked;
+    if (editingBoxId) {
+      const target = boxes.find(b => b.id === editingBoxId);
+      if (target) Object.assign(target, { title, icon, exts, color: selectedColor, opacity, radius, iconSize: selectedIconSize, density: selectedDensity, hideLabels, portalPath: pickedPortalPath });
+    } else {
+      boxes.push({ id: 'box_' + Date.now(), title, icon, x: 120 + (boxes.length % 4) * 36, y: 90 + (boxes.length % 4) * 36, w: 340, h: 300, color: selectedColor, opacity, radius, iconSize: selectedIconSize, density: selectedDensity, hideLabels, locked: false, collapsed: false, sortBy: 'manual', customOrder: [], exts, portalPath: pickedPortalPath });
+    }
+    saveState(); closeModal(); await init();
+  });
+
+  const ctxMenu = document.getElementById('ctx-menu');
+  function showContextMenu(x, y, item, currentBox) {
+    ctxMenu.innerHTML = '';
+    const addAction = (label, fn, isDanger = false) => {
+      const div = document.createElement('div');
+      div.className = 'ctx-item' + (isDanger ? ' danger' : '');
+      div.textContent = label;
+      div.addEventListener('click', () => { hideContextMenu(); fn(); });
+      ctxMenu.appendChild(div);
+    };
+    addAction('🚀 打开', () => invoke && invoke('open_item', { path: item.path }));
+    if (!item.is_dir && ['exe', 'lnk', 'bat', 'cmd', 'msi'].includes(item.ext)) {
+      addAction('🛡️ 以管理员身份运行', () => invoke && invoke('open_as_admin', { path: item.path }));
+    }
+    addAction('📂 打开所在文件夹', () => invoke && invoke('reveal_in_explorer', { path: item.path }));
+    addAction('✏️ 重命名', () => openRenameModal(item));
+
+    if (!currentBox.portalPath) {
+      const sep = document.createElement('div'); sep.className = 'ctx-sep'; ctxMenu.appendChild(sep);
+      boxes.filter(b => !b.portalPath && b.id !== currentBox.id).forEach(targetBox => {
+        addAction(`➡️ 移至「${targetBox.title}」`, () => { manualMap[item.path] = targetBox.id; saveState(); renderDesktop(); });
+      });
+      boxes.filter(b => b.portalPath).forEach(portalBox => {
+        addAction(`📦 移入传送门「${portalBox.title}」`, async () => {
+          if (invoke) {
+            try { await invoke('move_item_to_folder', { srcPath: item.path, targetDir: portalBox.portalPath }); showToast(`已移入「${portalBox.title}」`); await init(); }
+            catch (e) { showToast('移动失败：' + e); }
+          }
+        });
+      });
+    }
+
+    const sep2 = document.createElement('div'); sep2.className = 'ctx-sep'; ctxMenu.appendChild(sep2);
+    addAction('🗑️ 移入回收站', async () => {
+      if (invoke) {
+        try { await invoke('trash_item', { path: item.path }); showToast(`已将「${item.name}」移入回收站`); await init(); }
+        catch (e) { showToast('删除失败：' + e); }
+      }
+    }, true);
+
+    ctxMenu.style.left = Math.min(window.innerWidth - 200, x) + 'px';
+    ctxMenu.style.top = Math.min(window.innerHeight - 260, y) + 'px';
+    ctxMenu.style.display = 'flex';
+    syncHitRects();
+  }
+
+  function hideContextMenu() { ctxMenu.style.display = 'none'; syncHitRects(); }
+  window.addEventListener('click', hideContextMenu);
+
+  const controlPill = document.getElementById('control-pill');
+  function applyPillAutoCollapseState() {
+    controlPill.classList.toggle('auto-collapsed', autoCollapsePill);
+    requestAnimationFrame(syncHitRects);
+  }
+  controlPill.addEventListener('mouseenter', () => { if (autoCollapsePill) { controlPill.classList.remove('auto-collapsed'); requestAnimationFrame(syncHitRects); } });
+  controlPill.addEventListener('mouseleave', () => { if (autoCollapsePill) { controlPill.classList.add('auto-collapsed'); requestAnimationFrame(syncHitRects); } });
+
+  function setPeekUI(active) {
+    isPeeking = active;
+    document.body.classList.toggle('peek-active', active);
+    if (!active) requestAnimationFrame(syncHitRects);
+  }
+  document.getElementById('peek-backdrop').addEventListener('click', () => {
+    if (isPeeking && invoke) { invoke('set_peek_mode', { peek: false }); setPeekUI(false); }
+  });
+
+  function updateDeskIconsButtonUI() {
+    const btn = document.getElementById('btn-desk-icons');
+    btn.classList.toggle('active', hideNativeDeskIcons);
+    btn.textContent = hideNativeDeskIcons ? '🖥️ 恢复原图标' : '🖥️ 隐藏原图标';
+  }
+  function applyNativeDesktopIconsState(hide) {
+    hideNativeDeskIcons = hide;
+    saveState();
+    updateDeskIconsButtonUI();
+    if (invoke) invoke('toggle_native_desktop_icons', { hide });
+  }
+  document.getElementById('btn-desk-icons').addEventListener('click', () => {
+    applyNativeDesktopIconsState(!hideNativeDeskIcons);
+    showToast(hideNativeDeskIcons ? '已隐藏系统原桌面图标' : '已恢复系统原桌面图标');
+  });
+
+  function arrangeAllBoxes() {
+    const startX = 36, startY = 64, gap = 20, colW = 340;
+    let curX = startX, curY = startY;
+    boxes.forEach(b => {
+      if (b.locked) return;
+      const h = b.collapsed ? 42 : (b.h || 300);
+      if (curY + h > window.innerHeight - 24) { curY = startY; curX += colW + gap; }
+      b.x = curX; b.y = curY; b.w = colW;
+      curY += h + gap;
+    });
+    saveState(); renderDesktop();
+  }
+
+  document.getElementById('btn-add-box').addEventListener('click', () => openDiyModal(null));
+  document.getElementById('btn-arrange').addEventListener('click', arrangeAllBoxes);
+  document.getElementById('btn-settings').addEventListener('click', openSysModal);
+
+  const searchBar = document.getElementById('search-bar');
+  const searchInput = document.getElementById('search-input');
+  const stage = document.getElementById('desktop-stage');
+
+  function showSearch(focusNow = true) {
+    searchBar.classList.add('active'); syncHitRects();
+    if (focusNow) { if (invoke) invoke('focus_window'); setTimeout(() => searchInput.focus(), 20); }
+  }
+  function hideSearch() {
+    searchBar.classList.remove('active');
+    if (searchInput.value) { searchInput.value = ''; renderDesktop(''); }
+    syncHitRects();
+  }
+  function toggleSearch() { if (searchBar.classList.contains('active')) hideSearch(); else showSearch(true); }
+  searchBar.addEventListener('mousedown', () => { if (invoke) invoke('focus_window'); setTimeout(() => searchInput.focus(), 10); });
+  document.getElementById('btn-close-search').addEventListener('click', (e) => { e.stopPropagation(); hideSearch(); });
+
+  let isComposing = false;
+  searchInput.addEventListener('compositionstart', () => { isComposing = true; });
+  searchInput.addEventListener('compositionend', (e) => { isComposing = false; renderDesktop(e.target.value); });
+  searchInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !isComposing) {
+      const firstCard = document.querySelector('.icon-card');
+      if (firstCard) firstCard.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    }
+  });
+  searchInput.addEventListener('input', (e) => { if (!isComposing) renderDesktop(e.target.value); });
+
+  function toggleVisibility() { stage.classList.toggle('hidden-mode'); syncHitRects(); }
+
+  document.getElementById('btn-search').addEventListener('click', toggleSearch);
+  document.getElementById('btn-toggle').addEventListener('click', toggleVisibility);
+  document.getElementById('btn-refresh').addEventListener('click', async () => { if (invoke) await invoke('clear_icon_cache'); await init(); showToast('已清理缓存并刷新全部图标'); });
+  document.getElementById('btn-quit').addEventListener('click', () => invoke && invoke('quit_app'));
+
+  window.addEventListener('keydown', (e) => {
+    if (e.altKey && e.key.toLowerCase() === 'f') toggleSearch();
+    else if (e.altKey && e.key.toLowerCase() === 'h') toggleVisibility();
+    else if (e.key === 'Escape') {
+      if (modalOpen) closeModal();
+      else if (isPeeking) { if (invoke) invoke('set_peek_mode', { peek: false }); setPeekUI(false); }
+      else if (searchBar.classList.contains('active')) { if (searchInput.value) { searchInput.value = ''; renderDesktop(''); } else hideSearch(); }
+    }
+  });
+
+  window.addEventListener('resize', () => {
+    boxes.forEach(b => { b.x = Math.min(b.x, Math.max(0, window.innerWidth - 120)); b.y = Math.min(b.y, Math.max(0, window.innerHeight - 60)); });
+    renderDesktop(searchInput.value);
+  });
+
+  async function init() {
+    if (invoke) {
+      desktopItems = await invoke('get_desktop_items');
+      const portalDirs = [];
+      for (const b of boxes) {
+        if (b.portalPath) { portalDirs.push(b.portalPath); portalCache[b.id] = await invoke('get_folder_items', { folderPath: b.portalPath }); }
+      }
+      await invoke('watch_directories', { extraDirs: portalDirs });
+    }
+    renderDesktop(searchInput.value);
+  }
+
+  if (listen) {
+    listen('fs-changed', () => init());
+    listen('tray-action', (ev) => { if (ev.payload === 'toggle_boxes') toggleVisibility(); else if (ev.payload === 'arrange_boxes') arrangeAllBoxes(); });
+    listen('desktop-icons-state', (ev) => { hideNativeDeskIcons = !!ev.payload; saveState(); updateDeskIconsButtonUI(); });
+    listen('peek-state', (ev) => setPeekUI(!!ev.payload));
+    listen('global-search', () => { setPeekUI(true); stage.classList.remove('hidden-mode'); showSearch(true); });
+  }
+
+  updateDeskIconsButtonUI();
+  applyPillAutoCollapseState();
+  if (hideNativeDeskIcons && invoke) invoke('toggle_native_desktop_icons', { hide: true });
+  init();
+</script>
+</body>
+</html>
