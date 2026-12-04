@@ -3,7 +3,7 @@
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
 use std::fs;
 use std::mem::size_of;
@@ -31,15 +31,16 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::Shell::{
     FileOpenDialog, IFileOpenDialog, IShellItemImageFactory, SHCreateItemFromParsingName,
-    SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_SILENT, FOS_PICKFOLDERS,
-    FO_DELETE, SHFILEOPSTRUCTW, SIGDN_FILESYSPATH, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
+    SHFileOperationW, ShellExecuteW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_SILENT,
+    FOS_PICKFOLDERS, FO_DELETE, SHFILEOPSTRUCTW, SIGDN_FILESYSPATH, SIIGBF_BIGGERSIZEOK,
+    SIIGBF_ICONONLY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowExW, FindWindowW, GetCursorPos, GetSystemMetrics, GetWindowLongPtrW,
     PeekMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
     GWLP_HWNDPARENT, GWL_EXSTYLE, HWND_BOTTOM, HWND_TOPMOST, MSG, PM_REMOVE, SM_CXVIRTUALSCREEN,
     SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SW_HIDE, SW_SHOW, WM_HOTKEY, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    SWP_NOSIZE, SW_HIDE, SW_SHOW, SW_SHOWNORMAL, WM_HOTKEY, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 #[derive(Serialize)]
@@ -68,7 +69,7 @@ struct AppState {
     cache_file: PathBuf,
     watcher: Mutex<Option<RecommendedWatcher>>,
     watched_paths: Mutex<Vec<PathBuf>>,
-    desktop_icons_hidden: AtomicBool,
+    desktop_icons_hidden: Arc<AtomicBool>,
 }
 
 fn get_cache_file_path() -> PathBuf {
@@ -420,6 +421,82 @@ fn clear_icon_cache(state: State<AppState>) {
     }
 }
 
+fn desktop_scan_paths() -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    if let Some(p) = dirs::desktop_dir() {
+        paths.push(p);
+    }
+    let public = PathBuf::from(r"C:\Users\Public\Desktop");
+    if !paths.contains(&public) {
+        paths.push(public);
+    }
+    paths
+}
+
+fn is_bundle_folder_name(name: &str) -> bool {
+    name.eq_ignore_ascii_case("新建文件")
+        || (name.starts_with("新建文件 (") && name.ends_with(')'))
+}
+
+fn is_auto_organize_excluded(name: &str) -> bool {
+    if name.starts_with('.') || name.eq_ignore_ascii_case("desktop.ini") {
+        return true;
+    }
+    if is_bundle_folder_name(name) {
+        return true;
+    }
+    let lower = name.to_lowercase();
+    if lower.starts_with("deskaura_backup") || name.starts_with("~$") {
+        return true;
+    }
+    [".tmp", ".temp", ".part", ".crdownload", ".download"]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
+}
+
+fn ensure_bundle_folder(root: &Path) -> Result<PathBuf, String> {
+    let mut folder = root.join("新建文件");
+    if folder.exists() && !folder.is_dir() {
+        let mut idx = 2;
+        loop {
+            let cand = root.join(format!("新建文件 ({})", idx));
+            if !cand.exists() {
+                folder = cand;
+                break;
+            }
+            idx += 1;
+        }
+    }
+    fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    Ok(folder)
+}
+
+fn move_new_item_into_bundle(src: &Path, root: &Path) -> Result<PathBuf, String> {
+    let folder = ensure_bundle_folder(root)?;
+    let file_name = src.file_name().ok_or("无效文件名")?;
+    let mut dest = folder.join(file_name);
+    let mut idx = 2;
+    while dest.exists() {
+        let p = Path::new(file_name);
+        let stem = p.file_stem().unwrap_or_default().to_string_lossy();
+        let renamed = match p.extension() {
+            Some(ext) => format!("{} ({}).{}", stem, idx, ext.to_string_lossy()),
+            None => format!("{} ({})", stem, idx),
+        };
+        dest = folder.join(renamed);
+        idx += 1;
+    }
+    if fs::rename(src, &dest).is_ok() {
+        return Ok(dest);
+    }
+    if src.is_dir() {
+        return Err("文件夹移动失败".into());
+    }
+    fs::copy(src, &dest).map_err(|e| e.to_string())?;
+    fs::remove_file(src).map_err(|e| e.to_string())?;
+    Ok(dest)
+}
+
 #[tauri::command]
 fn create_new_file_folder(base_dir: String, kind: String) -> Result<String, String> {
     let root = if base_dir.trim().is_empty() {
@@ -427,16 +504,7 @@ fn create_new_file_folder(base_dir: String, kind: String) -> Result<String, Stri
     } else {
         PathBuf::from(base_dir)
     };
-    let mut folder = root.join("新建文件");
-    if folder.exists() && !folder.is_dir() {
-        let mut idx = 2;
-        loop {
-            let cand = root.join(format!("新建文件 ({})", idx));
-            if !cand.exists() { folder = cand; break; }
-            idx += 1;
-        }
-    }
-    fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let folder = ensure_bundle_folder(&root)?;
     let target = if kind == "file" {
         let mut f = folder.join("新建文本文档.txt");
         let mut i = 2;
@@ -632,18 +700,28 @@ fn trash_item(path: String) -> Result<(), String> {
     Ok(())
 }
 
+fn shell_execute(path: &str, verb: &str) -> Result<(), String> {
+    let wide_path: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+    let wide_verb: Vec<u16> = verb.encode_utf16().chain(std::iter::once(0)).collect();
+    let result = unsafe {
+        ShellExecuteW(
+            HWND::default(),
+            PCWSTR(wide_verb.as_ptr()),
+            PCWSTR(wide_path.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if (result.0 as isize) <= 32 {
+        return Err(format!("无法打开「{}」", path));
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn open_as_admin(path: String) -> Result<(), String> {
-    let escaped = path.replace('\'', "''");
-    Command::new("powershell")
-        .args([
-            "-NoProfile",
-            "-Command",
-            &format!("Start-Process -FilePath '{}' -Verb RunAs", escaped),
-        ])
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    Ok(())
+    shell_execute(&path, "runas")
 }
 
 #[tauri::command]
@@ -688,11 +766,7 @@ fn pick_folder() -> Option<String> {
 
 #[tauri::command]
 fn open_item(path: String) -> Result<(), String> {
-    Command::new("cmd")
-        .args(["/C", "start", "", &path])
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    Ok(())
+    shell_execute(&path, "open")
 }
 
 #[tauri::command]
@@ -721,6 +795,7 @@ fn main() {
 
     let cache_file = get_cache_file_path();
     let initial_cache = load_disk_cache(&cache_file);
+    let hidden_for_auto = Arc::new(AtomicBool::new(false));
 
     let app = tauri::Builder::default()
         .manage(AppState {
@@ -731,7 +806,7 @@ fn main() {
             cache_file,
             watcher: Mutex::new(None),
             watched_paths: Mutex::new(Vec::new()),
-            desktop_icons_hidden: AtomicBool::new(false),
+            desktop_icons_hidden: Arc::clone(&hidden_for_auto),
         })
         .setup(move |app| {
             let window = app.get_webview_window("main").unwrap();
@@ -761,6 +836,90 @@ fn main() {
                     *w_guard = Some(watcher);
                 };
             }
+
+            let app_handle_auto = app.handle().clone();
+            let hidden_auto = Arc::clone(&hidden_for_auto);
+            thread::spawn(move || {
+                let mut was_hidden = false;
+                let mut known: HashSet<PathBuf> = HashSet::new();
+                let mut pending: HashMap<PathBuf, (u64, u8)> = HashMap::new();
+
+                loop {
+                    thread::sleep(Duration::from_millis(700));
+
+                    if !hidden_auto.load(Ordering::SeqCst) {
+                        if was_hidden {
+                            known.clear();
+                            pending.clear();
+                            was_hidden = false;
+                        }
+                        continue;
+                    }
+
+                    let mut current: HashSet<PathBuf> = HashSet::new();
+                    for dir in desktop_scan_paths() {
+                        if let Ok(entries) = fs::read_dir(dir) {
+                            for entry in entries.flatten() {
+                                current.insert(entry.path());
+                            }
+                        }
+                    }
+
+                    if !was_hidden {
+                        known = current;
+                        pending.clear();
+                        was_hidden = true;
+                        continue;
+                    }
+
+                    let newcomers: Vec<PathBuf> = current.difference(&known).cloned().collect();
+                    known = current.clone();
+                    pending.retain(|p, _| current.contains(p));
+
+                    let mut ready = Vec::new();
+                    for path in newcomers {
+                        let Some(name_os) = path.file_name() else { continue };
+                        if is_auto_organize_excluded(&name_os.to_string_lossy()) {
+                            continue;
+                        }
+                        let size = fs::metadata(&path)
+                            .map(|m| if m.is_dir() { 0 } else { m.len() })
+                            .unwrap_or(0);
+                        let entry = pending.entry(path.clone()).or_insert((size, 0));
+                        if entry.0 == size {
+                            entry.1 += 1;
+                        } else {
+                            entry.0 = size;
+                            entry.1 = 0;
+                        }
+                        if entry.1 >= 2 {
+                            ready.push(path);
+                        }
+                    }
+
+                    for path in ready {
+                        let Some(root) = path.parent().map(|p| p.to_path_buf()) else { continue };
+                        match move_new_item_into_bundle(&path, &root) {
+                            Ok(dest) => {
+                                pending.remove(&path);
+                                known.insert(dest.clone());
+                                let label = dest
+                                    .file_name()
+                                    .unwrap_or_default()
+                                    .to_string_lossy()
+                                    .to_string();
+                                let _ = app_handle_auto.emit("auto-organized", label);
+                            }
+                            Err(_) => {
+                                known.remove(&path);
+                                if let Some(entry) = pending.get_mut(&path) {
+                                    entry.1 = 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
 
             let app_handle_hk = app.handle().clone();
             let win_hk = window.clone();
