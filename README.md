@@ -4,9 +4,15 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.6.2_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.2/DeskAura_0.6.2_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.6.1_x64-en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.1/DeskAura_0.6.1_x64-en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.6.3_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.3/DeskAura_0.6.3_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.6.3_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.3/DeskAura_0.6.3_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.6.3 更新内容
+
+- **默认间距再放宽**：标准密度 14/22 px → **24/30 px**，紧凑 8/12 → 14/20，宽松 24/32 → 36/46，图标之间不再贴着
+- **间距滑杆范围加倍**：左右 0–48 → **0–96 px**，上下 0–56 → **0–110 px**，想多松都调得出来
+- **老配置自动迁移**：旧版存下的间距若正好是旧预设值，升级后自动换成新预设；自己手动调过的值原样保留
 
 ## v0.6.2 更新内容
 
