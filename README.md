@@ -4,9 +4,14 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.6.4_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.4/DeskAura_0.6.4_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.6.4_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.4/DeskAura_0.6.4_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.6.5_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.5/DeskAura_0.6.5_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.6.5_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.5/DeskAura_0.6.5_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.6.5 更新内容
+
+- **新增开发预览模式**：`DESKAURA_PREVIEW=1 deskaura.exe` 用 1000×720 普通窗口加载界面，不铺满桌面、不置底、不隐藏原生图标、不接管右键、不注册全局热键、不自动整理文件；可与正式实例并存
+- 预览实例退出/崩溃都不会改动桌面图标状态，调界面不再干扰正常使用
 
 ## v0.6.4 更新内容
 

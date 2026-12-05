@@ -37,6 +37,14 @@ unsafe extern "system" fn console_ctrl_handler(_ctrl_type: u32) -> BOOL {
     BOOL(0)
 }
 
+/// 预览模式：用普通窗口加载界面，不铺满桌面、不置底、不挂钩子、不隐藏原生图标。
+/// 仅供开发时看布局，可用 DESKAURA_PREVIEW=1 启动，完全不影响正在使用的桌面。
+pub fn is_preview_mode() -> bool {
+    std::env::var("DESKAURA_PREVIEW")
+        .map(|v| v != "0" && !v.is_empty())
+        .unwrap_or(false)
+}
+
 fn main() {
     if run_watchdog_if_requested() {
         return;
@@ -44,8 +52,11 @@ fn main() {
 
     let prev_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        persist_icons_hidden_flag(false);
-        set_native_desktop_icons_visible(true);
+        // 预览模式绝不碰桌面图标状态，避免关掉预览时正式实例的隐藏状态被打乱
+        if !is_preview_mode() {
+            persist_icons_hidden_flag(false);
+            set_native_desktop_icons_visible(true);
+        }
         prev_hook(info);
     }));
 
@@ -53,8 +64,14 @@ fn main() {
         let _ = SetConsoleCtrlHandler(Some(console_ctrl_handler), true);
     }
 
+    let preview_mode = is_preview_mode();
     let mutex_handle = unsafe {
-        let h = CreateMutexW(None, true, w!("Local\\DeskAura_SingleInstance_Mutex"));
+        let h = if preview_mode {
+            // 预览实例使用独立互斥体，可与正式实例并存
+            CreateMutexW(None, true, w!("Local\\DeskAura_Preview_Mutex"))
+        } else {
+            CreateMutexW(None, true, w!("Local\\DeskAura_SingleInstance_Mutex"))
+        };
         if GetLastError() == ERROR_ALREADY_EXISTS {
             if let Ok(valid) = h {
                 let _ = CloseHandle(valid);
@@ -64,8 +81,10 @@ fn main() {
         h.ok()
     };
 
-    // 若上次被强杀/崩溃导致桌面图标仍隐藏，启动时自动恢复基线
-    let _ = recover_if_dirty_shutdown();
+    // 若上次被强杀/崩溃导致桌面图标仍隐藏，启动时自动恢复基线（预览模式不参与）
+    if !preview_mode {
+        let _ = recover_if_dirty_shutdown();
+    }
 
     let hit_rects = Arc::new(Mutex::new(Vec::<HitRect>::new()));
     let hit_rects_for_thread = Arc::clone(&hit_rects);
@@ -97,10 +116,23 @@ fn main() {
         })
         .setup(move |app| {
             let window = app.get_webview_window("main").unwrap();
-            apply_virtual_screen_bounds(&window);
+            let preview = is_preview_mode();
 
-            if let Ok(raw_hwnd) = window.hwnd() {
-                configure_desktop_layer(HWND(raw_hwnd.0));
+            if preview {
+                // 普通窗口：带边框、固定尺寸、可正常点击，不参与桌面层级
+                let _ = window.set_decorations(true);
+                let _ = window.set_always_on_bottom(false);
+                let _ = window.set_skip_taskbar(false);
+                let _ = window.set_size(tauri::LogicalSize::new(1000.0, 720.0));
+                let _ = window.set_position(tauri::LogicalPosition::new(180.0, 90.0));
+                let _ = window.set_title("DeskAura 预览（不影响桌面）");
+                let _ = window.set_focus();
+            } else {
+                apply_virtual_screen_bounds(&window);
+
+                if let Ok(raw_hwnd) = window.hwnd() {
+                    configure_desktop_layer(HWND(raw_hwnd.0));
+                }
             }
 
             let app_handle_fs = app.handle().clone();
@@ -133,28 +165,30 @@ fn main() {
                 };
             }
 
-            spawn_auto_organizer(
-                app.handle().clone(),
-                Arc::clone(&hidden_for_auto),
-                peeking_for_auto,
-                Arc::clone(&auto_enabled),
-            );
-            spawn_clipboard_listener(app.handle().clone());
+            if !preview {
+                spawn_auto_organizer(
+                    app.handle().clone(),
+                    Arc::clone(&hidden_for_auto),
+                    peeking_for_auto,
+                    Arc::clone(&auto_enabled),
+                );
+                spawn_clipboard_listener(app.handle().clone());
 
-            // 可自定义全局热键（默认 Alt+Space / Alt+F / Alt+H）
-            hotkeys::spawn_hotkey_layer(
-                app.handle().clone(),
-                window.clone(),
-                Arc::clone(&peeking_for_thread),
-            );
+                // 可自定义全局热键（默认 Alt+Space / Alt+F / Alt+H）
+                hotkeys::spawn_hotkey_layer(
+                    app.handle().clone(),
+                    window.clone(),
+                    Arc::clone(&peeking_for_thread),
+                );
 
-            // 事件驱动的鼠标穿透 / 桌面空白右键检测（WH_MOUSE_LL 钩子）
-            spawn_mouse_layer(
-                app.handle().clone(),
-                window.clone(),
-                Arc::clone(&hit_rects_for_thread),
-                Arc::clone(&interacting_for_thread),
-            );
+                // 事件驱动的鼠标穿透 / 桌面空白右键检测（WH_MOUSE_LL 钩子）
+                spawn_mouse_layer(
+                    app.handle().clone(),
+                    window.clone(),
+                    Arc::clone(&hit_rects_for_thread),
+                    Arc::clone(&interacting_for_thread),
+                );
+            }
 
             // 设置窗口：点关闭时隐藏而非销毁，二次打开秒开
             if let Some(settings_win) = app.get_webview_window("settings") {
@@ -304,9 +338,11 @@ fn main() {
 
     app.run(move |_app_handle, event| {
         if let RunEvent::Exit = event {
-            persist_icons_hidden_flag(false);
-            set_native_desktop_icons_visible(true);
-            mouse_hook::unhook_mouse_hook();
+            if !is_preview_mode() {
+                persist_icons_hidden_flag(false);
+                set_native_desktop_icons_visible(true);
+                mouse_hook::unhook_mouse_hook();
+            }
             unsafe {
                 if let Some(h) = mutex_handle {
                     let _ = CloseHandle(h);
