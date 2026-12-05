@@ -4,9 +4,19 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.6.1_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.1/DeskAura_0.6.1_x64-setup.exe)
+- **NSIS 安装包**：[DeskAura_0.6.2_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.2/DeskAura_0.6.2_x64-setup.exe)
 - **MSI 安装包**：[DeskAura_0.6.1_x64-en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.1/DeskAura_0.6.1_x64-en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.6.2 更新内容
+
+- **修复桌面右键「新建」失败（文件系统错误 16389）**：新建改由程序自己落盘，不再依赖 Explorer 的 shell 新建流程 —— 那条路在桌面被覆盖层接管时会直接失败
+- **右键只剩一套菜单**：钩子层吞掉桌面空白处的右键消息，系统菜单不再弹出，只有 DeskAura 菜单（含新建文本文档 / Markdown / 文件夹、刷新、显隐桌面图标、个性化等）
+- **图标间距可调**：盒子 DIY 面板新增「图标左右间距」「图标上下间距」滑杆（0-48 / 0-56 px），拖动即时预览；密度预设会带出推荐值，仍可继续微调，「应用外观到全部」一并同步
+- **默认间距放宽**：标准密度由 6/10 px 提升到 14/22 px，不再挤成一团
+- **隐藏桌面图标改用 Explorer 官方命令**：向 SHELLDLL_DefView 发送 WM_COMMAND 0x7402，Explorer 自己知道图标已隐藏；ShowWindow 降为兜底
+- **穿透状态钩子看门狗**：低级鼠标钩子若被系统摘除，自动切换为本线程轮询兜底，避免窗口卡在非穿透态导致整个桌面点不动
+- **托盘新增新建入口**：托盘菜单可直接新建文本文档 / 文件夹，任何时候都有可用路径
 
 ## v0.6.1 更新内容
 

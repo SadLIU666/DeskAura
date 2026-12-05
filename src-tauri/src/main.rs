@@ -172,12 +172,13 @@ fn main() {
             let m_toggle = MenuItem::with_id(app, "toggle_boxes", "👁️ 显示 / 隐藏盒子", true, None::<&str>)?;
             let m_arrange = MenuItem::with_id(app, "arrange_boxes", "📐 一键整齐排列", true, None::<&str>)?;
             let m_desk_icons = MenuItem::with_id(app, "toggle_desk_icons", "🖥️ 隐藏 / 恢复原桌面图标", true, None::<&str>)?;
-            let m_new_file = MenuItem::with_id(app, "new_file", "📝 在「新建文件」中新建文本文档", true, None::<&str>)?;
+            let m_new_text = MenuItem::with_id(app, "new_text", "📄 新建文本文档", true, None::<&str>)?;
+            let m_new_folder = MenuItem::with_id(app, "new_folder", "📁 新建文件夹", true, None::<&str>)?;
             let m_open_bundle = MenuItem::with_id(app, "open_bundle", "📂 打开「新建文件」文件夹", true, None::<&str>)?;
             let m_quit = MenuItem::with_id(app, "quit", "✕ 退出 DeskAura", true, None::<&str>)?;
             let tray_menu = Menu::with_items(
                 app,
-                &[&m_settings, &m_peek, &m_toggle, &m_arrange, &m_desk_icons, &m_new_file, &m_open_bundle, &m_quit],
+                &[&m_settings, &m_peek, &m_toggle, &m_arrange, &m_desk_icons, &m_new_text, &m_new_folder, &m_open_bundle, &m_quit],
             )?;
 
             let _tray = TrayIconBuilder::new()
@@ -222,8 +223,11 @@ fn main() {
                         set_native_desktop_icons_visible(!next);
                         let _ = app.emit("desktop-icons-state", next);
                     }
-                    "new_file" => {
-                        let _ = app.emit("tray-action", "new_file");
+                    "new_text" => {
+                        let _ = app.emit("create-desktop-item", "text");
+                    }
+                    "new_folder" => {
+                        let _ = app.emit("create-desktop-item", "folder");
                     }
                     "open_bundle" => {
                         let _ = app.emit("tray-action", "open_bundle");
@@ -278,6 +282,7 @@ fn main() {
             commands::focus_window,
             commands::clear_icon_cache,
             commands::create_new_file_folder,
+            commands::create_desktop_item,
             commands::check_bundle_folder,
             commands::set_clipboard_watch,
             commands::write_clipboard_text,
