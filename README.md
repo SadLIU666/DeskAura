@@ -4,9 +4,31 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.2_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.2/DeskAura_0.7.2_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.2_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.2/DeskAura_0.7.2_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.6_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.6/DeskAura_0.7.6_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.6_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.6/DeskAura_0.7.6_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.6 更新内容（液态玻璃与边界防重叠）
+
+- **苹果液态玻璃光学升级**：盒子晶边改为 1.4px 冰白 / 浅青 / 淡紫红微色散折光渐变，增加四向内发光、顶部凸面高光与静态 SVG `fractalNoise` 磨砂噪点，保留鼠标实时追光；新增 18 秒慢周期 `liquidAuraShift` 虹彩微循环
+- **壁纸主色与亮度自适应**：Rust 后端新增 `extract_wallpaper_tint()`，用 Shell 32×32 缩略图采样壁纸主色与平均亮度并推送 `wallpaper-changed`；主色注入玻璃漫反射，壁纸亮度 > 0.62 时自动加深衬底与文字投影。修复了 `SPI_GETDESKWALLPAPER` 返回空（Windows 聚焦 / 精简镜像）导致取色失效的问题，回退读取注册表 `TranscodedImageCache`
+- **盒子边界防重叠引擎**：拖动时按最小轴向推出向量阻挡穿透，狭缝中自动单轴贴边滑行，默认保持 14px 边界；碰到邻盒时对方亮起冰蓝 `.collision-bump` 光环；缩放限幅、新建盒子、开启功能格子、双击展开、切换分辨率都会自动找空位，可在设置页关闭
+- **物理弹簧动效与 DOM 保活**：折叠盒子改为直接切换 `.collapsed`，不再重建整个舞台 DOM，高度与圆角弹簧曲线可完整播放；一键整理直接更新现有节点坐标，成片滑入；拖动时保留轻量模糊、只暂停流光，消除毛玻璃闪断
+- **呼吸隐身与隐私遮罩**：鼠标移出盒子自动淡出顶部控制按钮与滚动条；顶部新增「隐私」开关，共享屏幕时对剪贴板 / 待办 / 随记正文高斯模糊，悬停单条临时清晰
+- **原子状态持久化与多屏拓扑记忆**：新增 `save_app_state_atomic` / `load_app_state_atomic`，按 `.json.tmp → .json.bak → state.json` 原子落盘到 `%APPDATA%\DeskAura\state.json`，WebView2 本地存储被清空时自动恢复；按 `宽×高@dpr` 保存布局快照，插拔外接屏自动套用对应拓扑
+- **设置窗深浅色适配**：按 `prefers-color-scheme` 分离浅色 / 深色卡片样式，修复浅色模式透明渐变发灰；外观页新增壁纸取色预览与重新取色、防重叠、液态流光、呼吸隐身、隐私遮罩、全局呼吸密度六项实时开关
+- 修复 v0.7.5 的作用域缺陷：`liquidOpts` / `applyLiquidOptions()` / `refreshWallpaperTint()` 已提到顶层作用域，启动即生效，设置窗事件可正常联动
+
+## v0.7.4 更新内容
+
+- **文件夹内右键菜单主流化**：按文件类型动态生成菜单项 —— 图片（设为壁纸 / 打印）、ZIP（解压到同名文件夹）、文本 / 代码（记事本打开 / 复制内容 / 打印）、PDF / Office（打印）、exe / lnk / bat / cmd（管理员运行）、音视频（播放）、文件夹（打开）
+- **真实系统剪贴板**：复制 / 剪切写入 `CF_HDROP` + `Preferred DropEffect`，可直接到资源管理器 Ctrl+V；剪切粘贴会真正移动文件并清空剪贴板；资源管理器复制来的文件也能在 DeskAura 内粘贴
+- 新增复制文件路径、定位所在文件夹、属性窗口，重命名 / 移至分类 / 移入回收站均支持多选批量；`Ctrl+C / Ctrl+X / Ctrl+V / F2 / Delete / Enter / Alt+Enter` 全部实装
+
+## v0.7.3 更新内容
+
+- **修复所有自定义菜单「能展开但点不动」**：菜单打开时鼠标钩子把下一次左键按下当成收菜单，在 mouseup 前就隐藏了菜单，`click` 永远不会触发。现在菜单项在 `pointerdown` 即执行，钩子只处理落在穿透桌面背景上的点击
+- **工具栏收短**：10 个按钮收成 `＋新建 / 整理 / 搜索 / 显隐 / 设置 / ⋯` 六个，宽度从约 700px 降到 403px，低频操作收进「⋯ 更多」
 
 ## v0.7.2 更新内容
 

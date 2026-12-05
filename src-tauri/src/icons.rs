@@ -1,4 +1,4 @@
-use crate::models::IconCacheEntry;
+use crate::models::{IconCacheEntry, WallpaperTint};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -7,7 +7,7 @@ use std::mem::size_of;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::UNIX_EPOCH;
-use windows::core::PCWSTR;
+use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::SIZE;
 use windows::Win32::Graphics::Gdi::{
     CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO,
@@ -203,5 +203,172 @@ pub fn extract_native_icon(path: &Path) -> Option<String> {
         }
 
         Some(format!("data:image/png;base64,{}", STANDARD.encode(&png_bytes)))
+    }
+}
+
+/// 壁纸路径兜底：部分系统（Windows 聚焦 / 组策略 / Server 精简镜像）下
+/// SPI_GETDESKWALLPAPER 返回空字符串，但注册表 TranscodedImageCache 里仍记录着
+/// 当前合成壁纸的真实路径。该值前 24 字节是结构头，之后是 UTF-16LE 路径。
+unsafe fn wallpaper_path_from_registry() -> Option<Vec<u16>> {
+    use windows::Win32::Foundation::ERROR_SUCCESS;
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_BINARY};
+
+    let mut buf = vec![0u8; 4096];
+    let mut size = buf.len() as u32;
+    let status = RegGetValueW(
+        HKEY_CURRENT_USER,
+        w!(r"Control Panel\Desktop"),
+        w!("TranscodedImageCache"),
+        RRF_RT_REG_BINARY,
+        None,
+        Some(buf.as_mut_ptr() as *mut c_void),
+        Some(&mut size),
+    );
+    if status != ERROR_SUCCESS || size <= 24 {
+        return None;
+    }
+    let mut out: Vec<u16> = Vec::new();
+    for pair in buf[24..size as usize].chunks_exact(2) {
+        let unit = u16::from_le_bytes([pair[0], pair[1]]);
+        if unit == 0 {
+            break;
+        }
+        out.push(unit);
+    }
+    // 至少要像个盘符路径（C:\...）
+    if out.len() < 4 || out[1] != b':' as u16 {
+        return None;
+    }
+    out.push(0);
+    Some(out)
+}
+
+/// 从当前 Windows 桌面壁纸提取主色调 RGB 与平均亮度（通过 Shell 32x32 缩略图采样，零外部解码依赖）
+pub fn extract_wallpaper_tint() -> Option<WallpaperTint> {
+    use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SystemParametersInfoW, SPI_GETDESKWALLPAPER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    };
+
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let mut path_buf = [0u16; 520];
+        let spi_ok = SystemParametersInfoW(
+            SPI_GETDESKWALLPAPER,
+            path_buf.len() as u32,
+            Some(path_buf.as_mut_ptr() as *mut c_void),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+        .is_ok();
+        let end = path_buf.iter().position(|&c| c == 0).unwrap_or(0);
+        let registry_path = if spi_ok && end > 0 {
+            None
+        } else {
+            wallpaper_path_from_registry()
+        };
+        let path_ptr = if spi_ok && end > 0 {
+            path_buf.as_ptr()
+        } else {
+            match registry_path.as_deref() {
+                Some(v) => v.as_ptr(),
+                None => return None,
+            }
+        };
+        let factory: IShellItemImageFactory =
+            SHCreateItemFromParsingName(PCWSTR(path_ptr), None).ok()?;
+        let hbmp: HBITMAP = factory
+            .GetImage(SIZE { cx: 32, cy: 32 }, SIIGBF_BIGGERSIZEOK)
+            .ok()?;
+        if hbmp.0.is_null() {
+            return None;
+        }
+
+        let mut bm = BITMAP::default();
+        let obj_res = GetObjectW(
+            HGDIOBJ(hbmp.0),
+            size_of::<BITMAP>() as i32,
+            Some(&mut bm as *mut _ as *mut c_void),
+        );
+        let width = bm.bmWidth;
+        let height = bm.bmHeight;
+        if obj_res == 0 || width <= 0 || height <= 0 {
+            let _ = DeleteObject(HGDIOBJ(hbmp.0));
+            return None;
+        }
+
+        let hdc = CreateCompatibleDC(HDC::default());
+        let mut bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width,
+                biHeight: -height,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: 0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut buf = vec![0u8; (width * height * 4) as usize];
+        let lines = GetDIBits(
+            hdc,
+            hbmp,
+            0,
+            height as u32,
+            Some(buf.as_mut_ptr() as *mut c_void),
+            &mut bmi,
+            DIB_RGB_COLORS,
+        );
+        let _ = DeleteDC(hdc);
+        let _ = DeleteObject(HGDIOBJ(hbmp.0));
+        if lines == 0 {
+            return None;
+        }
+
+        let (mut sum_r, mut sum_g, mut sum_b, mut total_w) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+        let (mut lum_sum, mut px_count) = (0.0f64, 0usize);
+        for chunk in buf.chunks_exact(4) {
+            let b = chunk[0] as f64;
+            let g = chunk[1] as f64;
+            let r = chunk[2] as f64;
+            let max_c = r.max(g).max(b);
+            let min_c = r.min(g).min(b);
+            let sat = if max_c > 1.0 { (max_c - min_c) / max_c } else { 0.0 };
+            let lum = (r * 0.299 + g * 0.587 + b * 0.114) / 255.0;
+            lum_sum += lum;
+            px_count += 1;
+            let lum_weight = 1.0 - (lum - 0.52).abs() * 1.4;
+            let w = (0.15 + sat * 2.2) * lum_weight.max(0.15);
+            sum_r += r * w;
+            sum_g += g * w;
+            sum_b += b * w;
+            total_w += w;
+        }
+        if total_w <= 0.0 || px_count == 0 {
+            return None;
+        }
+        let r = (sum_r / total_w).clamp(30.0, 235.0) as u8;
+        let g = (sum_g / total_w).clamp(30.0, 235.0) as u8;
+        let b = (sum_b / total_w).clamp(30.0, 235.0) as u8;
+        let luminance = (lum_sum / px_count as f64).clamp(0.0, 1.0) as f32;
+        Some(WallpaperTint { r, g, b, luminance })
+    }
+}
+
+#[cfg(test)]
+mod wallpaper_tests {
+    use super::extract_wallpaper_tint;
+
+    /// 真实调用一次壁纸取色：图片壁纸应能取到主色与亮度；
+    /// 纯色/远程会话取不到时不应 panic（前端会保留上次缓存）。
+    #[test]
+    fn wallpaper_tint_smoke() {
+        match extract_wallpaper_tint() {
+            Some(t) => {
+                println!("tint rgb=({},{},{}) luminance={:.3}", t.r, t.g, t.b, t.luminance);
+                assert!(t.luminance >= 0.0 && t.luminance <= 1.0);
+            }
+            None => println!("壁纸取色不可用（纯色壁纸或远程会话），前端将沿用缓存色"),
+        }
     }
 }

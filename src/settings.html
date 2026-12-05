@@ -184,7 +184,35 @@
     }
     #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
     .hidden { display: none !important; }
-  </style>
+  
+  /* Apple Liquid Glass Settings Polish (Light & Dark Adaptive, v0.7.6) */
+  .card {
+    position: relative;
+    transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, transform 0.24s cubic-bezier(0.32,1.48,0.52,1);
+  }
+  .card:hover {
+    border-color: rgba(47, 107, 255, 0.22);
+    box-shadow: 0 10px 28px rgba(16, 24, 40, 0.11);
+  }
+  @media (prefers-color-scheme: dark) {
+    .card {
+      background: linear-gradient(180deg, rgba(255,255,255,0.068) 0%, rgba(255,255,255,0.032) 100%);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.13), 0 6px 20px rgba(0,0,0,0.22);
+    }
+    .card:hover {
+      background: linear-gradient(180deg, rgba(255,255,255,0.10) 0%, rgba(255,255,255,0.048) 100%);
+      border-color: rgba(255,255,255,0.22);
+    }
+  }
+  .switch .thumb { transition: left 0.24s cubic-bezier(0.32,1.48,0.52,1); }
+  .tint-preview-dot {
+    width: 18px; height: 18px; border-radius: 50%;
+    border: 1.5px solid rgba(128,128,128,0.38);
+    box-shadow: 0 0 10px rgba(56,189,248,0.45);
+    flex-shrink: 0;
+  }
+
+</style>
 </head>
 <body>
   <div id="titlebar">
@@ -256,6 +284,67 @@
             <option value="crystal">水晶</option>
             <option value="obsidian">曜石</option>
             <option value="auto">跟随系统</option>
+          </select>
+        </div>
+
+        <div class="group-label">液态玻璃光学与边界物理</div>
+        <div class="card" data-search="壁纸 取色 环境光 亮度 追光 tint">
+          <div class="c-ico">🌈</div>
+          <div class="c-main">
+            <div class="c-title">壁纸自适应环境光与亮度对比度</div>
+            <div class="c-sub">监听系统换壁纸事件实时提取主色，浅色壁纸自动加深衬底保障文字清晰</div>
+          </div>
+          <div class="tint-preview-dot" id="tint-dot-preview" title="当前拾取的壁纸主色"></div>
+          <button class="btn" id="btn-refresh-tint" style="padding:0 11px;">重新取色</button>
+          <label class="switch"><input type="checkbox" id="sw-wallpaper-tint" /><span class="track"><span class="thumb"></span></span></label>
+        </div>
+
+        <div class="card" data-search="边界 防重叠 碰撞 移动 文件夹 间距 collision">
+          <div class="c-ico">🧱</div>
+          <div class="c-main">
+            <div class="c-title">盒子边界防重叠（物理贴边）</div>
+            <div class="c-sub">移动或缩放盒子时禁止相互重合，保持 14px 清爽边界并支持贴边顺滑滑动</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="sw-box-collision" /><span class="track"><span class="thumb"></span></span></label>
+        </div>
+
+        <div class="card" data-search="流光 流动 呼吸 折射 光流 iridescence">
+          <div class="c-ico">✨</div>
+          <div class="c-main">
+            <div class="c-title">液态流光微循环</div>
+            <div class="c-sub">静止时在玻璃底层呈现极缓慢的虹彩流光律动</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="sw-liquid-flow" /><span class="track"><span class="thumb"></span></span></label>
+        </div>
+
+        <div class="card" data-search="呼吸 隐身 极简 隐藏 按钮 滚动条">
+          <div class="c-ico">🫧</div>
+          <div class="c-main">
+            <div class="c-title">呼吸隐身模式（极简桌面）</div>
+            <div class="c-sub">鼠标移出盒子后自动隐藏控制按钮与滚动条，滑入时柔滑显现</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="sw-breathing-chrome" /><span class="track"><span class="thumb"></span></span></label>
+        </div>
+
+        <div class="card" data-search="隐私 遮罩 模糊 录屏 共享屏幕 privacy">
+          <div class="c-ico">🛡️</div>
+          <div class="c-main">
+            <div class="c-title">功能格子隐私遮罩</div>
+            <div class="c-sub">共享屏幕或录屏时自动模糊剪贴板、待办与随记正文，悬停单条临时清晰</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="sw-privacy-mode" /><span class="track"><span class="thumb"></span></span></label>
+        </div>
+
+        <div class="card" data-search="密度 间距 紧凑 呼吸 宽松 compact cozy">
+          <div class="c-ico">📏</div>
+          <div class="c-main">
+            <div class="c-title">全局界面呼吸密度</div>
+            <div class="c-sub">切换紧凑高效模式或宽松留白呼吸感</div>
+          </div>
+          <select id="sel-ui-density">
+            <option value="compact">紧凑（高密度）</option>
+            <option value="normal">标准（平衡）</option>
+            <option value="cozy">宽松（呼吸感）</option>
           </select>
         </div>
       </div>
@@ -656,6 +745,81 @@
       localStorage.setItem('deskaura_glass_preset', selGlass.value);
       emitSetting('glassPreset', selGlass.value);
       showToast('主题已切换');
+    });
+
+    // ===== 外观：液态玻璃增强开关、壁纸取色、防重叠与隐私遮罩 =====
+    const swWallTint = document.getElementById('sw-wallpaper-tint');
+    const swBoxCollision = document.getElementById('sw-box-collision');
+    const swLiquidFlow = document.getElementById('sw-liquid-flow');
+    const swBreathing = document.getElementById('sw-breathing-chrome');
+    const swPrivacy = document.getElementById('sw-privacy-mode');
+    const selUiDensity = document.getElementById('sel-ui-density');
+    const tintDot = document.getElementById('tint-dot-preview');
+    const btnRefreshTint = document.getElementById('btn-refresh-tint');
+
+    function updateTintPreviewDot(rgbStr) {
+      if (!tintDot) return;
+      const val = rgbStr || localStorage.getItem('deskaura_wallpaper_rgb') || '56, 189, 248';
+      tintDot.style.background = `rgb(${val})`;
+      tintDot.style.boxShadow = `0 0 12px rgba(${val}, 0.65)`;
+    }
+    updateTintPreviewDot();
+
+    swWallTint.checked = localStorage.getItem('deskaura_wallpaper_tint') !== '0';
+    swWallTint.addEventListener('change', () => {
+      localStorage.setItem('deskaura_wallpaper_tint', swWallTint.checked ? '1' : '0');
+      emitSetting('wallpaperTint', swWallTint.checked);
+      showToast(swWallTint.checked ? '已开启壁纸环境光取色' : '已关闭壁纸环境光取色');
+    });
+
+    swBoxCollision.checked = localStorage.getItem('deskaura_box_collision') !== '0';
+    swBoxCollision.addEventListener('change', () => {
+      localStorage.setItem('deskaura_box_collision', swBoxCollision.checked ? '1' : '0');
+      emitSetting('boxCollision', swBoxCollision.checked);
+      showToast(swBoxCollision.checked ? '已开启盒子边界防重叠' : '已关闭盒子边界防重叠');
+    });
+
+    btnRefreshTint.addEventListener('click', async () => {
+      if (invoke) {
+        try {
+          const tint = await invoke('get_wallpaper_tint');
+          if (tint && typeof tint.r === 'number') {
+            const str = `${tint.r}, ${tint.g}, ${tint.b}`;
+            localStorage.setItem('deskaura_wallpaper_rgb', str);
+            updateTintPreviewDot(str);
+          }
+        } catch (_) {}
+      }
+      emitSetting('refreshWallpaperTint', Date.now());
+      showToast('已重新采样桌面壁纸主色');
+    });
+
+    swLiquidFlow.checked = localStorage.getItem('deskaura_liquid_flow') !== '0';
+    swLiquidFlow.addEventListener('change', () => {
+      localStorage.setItem('deskaura_liquid_flow', swLiquidFlow.checked ? '1' : '0');
+      emitSetting('liquidFlow', swLiquidFlow.checked);
+      showToast(swLiquidFlow.checked ? '已开启液态流光微循环' : '已关闭液态流光微循环');
+    });
+
+    swBreathing.checked = localStorage.getItem('deskaura_breathing_chrome') !== '0';
+    swBreathing.addEventListener('change', () => {
+      localStorage.setItem('deskaura_breathing_chrome', swBreathing.checked ? '1' : '0');
+      emitSetting('breathingChrome', swBreathing.checked);
+      showToast(swBreathing.checked ? '已开启呼吸隐身模式' : '已关闭呼吸隐身模式');
+    });
+
+    swPrivacy.checked = localStorage.getItem('deskaura_privacy_mode') === '1';
+    swPrivacy.addEventListener('change', () => {
+      localStorage.setItem('deskaura_privacy_mode', swPrivacy.checked ? '1' : '0');
+      emitSetting('privacyMode', swPrivacy.checked);
+      showToast(swPrivacy.checked ? '已开启功能格子隐私遮罩' : '已关闭隐私遮罩');
+    });
+
+    selUiDensity.value = localStorage.getItem('deskaura_ui_density') || 'normal';
+    selUiDensity.addEventListener('change', () => {
+      localStorage.setItem('deskaura_ui_density', selUiDensity.value);
+      emitSetting('uiDensity', selUiDensity.value);
+      showToast('全局界面密度已更新');
     });
 
     // ===== 快捷键：自定义 =====
@@ -1127,6 +1291,7 @@
         if (key === 'glassPreset') { selGlass.value = value; localStorage.setItem('deskaura_glass_preset', value); }
         if (key === 'autoCollapsePill') { swAutoPill.checked = !!value; localStorage.setItem('deskaura_auto_pill', value ? '1' : '0'); }
         if (key === 'hideNativeDeskIcons') { swDeskIcons.checked = !!value; localStorage.setItem('deskaura_hide_desk_icons', value ? '1' : '0'); }
+        if (key === 'privacyMode') { swPrivacy.checked = !!value; localStorage.setItem('deskaura_privacy_mode', value ? '1' : '0'); }
       });
     }
   </script>

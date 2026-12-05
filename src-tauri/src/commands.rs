@@ -1,7 +1,7 @@
 use crate::clipboard_watch::{set_clipboard_watch_enabled, write_clipboard_unicode_text};
 use crate::desktop::{native_desktop_icons_actually_visible, persist_icons_hidden_flag, set_native_desktop_icons_visible, set_window_peek_mode, show_native_desktop_context_menu};
-use crate::icons::{extract_native_icon, save_disk_cache_async};
-use crate::models::{AppState, DesktopItem, HitRect, IconCacheEntry};
+use crate::icons::{extract_native_icon, extract_wallpaper_tint, save_disk_cache_async};
+use crate::models::{AppState, DesktopItem, HitRect, IconCacheEntry, WallpaperTint};
 use std::collections::HashSet;
 use crate::organizer::{desktop_scan_paths, ensure_bundle_folder};
 use notify::{RecursiveMode, Watcher};
@@ -761,4 +761,49 @@ pub fn save_note_to_bundle(title: String, content: String) -> Result<String, Str
     }
     fs::write(&file, content).map_err(|e| e.to_string())?;
     Ok(file.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub fn get_wallpaper_tint() -> Option<WallpaperTint> {
+    extract_wallpaper_tint()
+}
+
+fn app_state_file_path() -> PathBuf {
+    let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
+    let dir = base.join("DeskAura");
+    let _ = fs::create_dir_all(&dir);
+    dir.join("state.json")
+}
+
+/// 原子写入应用状态（.tmp 写入 -> 旧文件备份至 .bak -> 原子替换 state.json），防止掉电或异常退出写坏配置
+#[tauri::command]
+pub fn save_app_state_atomic(json_str: String) -> Result<(), String> {
+    serde_json::from_str::<serde_json::Value>(&json_str)
+        .map_err(|e| format!("无效的状态 JSON: {e}"))?;
+    let path = app_state_file_path();
+    let tmp = path.with_extension("json.tmp");
+    let bak = path.with_extension("json.bak");
+    fs::write(&tmp, json_str.as_bytes()).map_err(|e| e.to_string())?;
+    if path.exists() {
+        let _ = fs::copy(&path, &bak);
+    }
+    if fs::rename(&tmp, &path).is_err() {
+        let _ = fs::remove_file(&path);
+        fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// 读取原子状态文件；主文件缺失或损坏时自动回退至 .bak 备份
+#[tauri::command]
+pub fn load_app_state_atomic() -> Option<String> {
+    let path = app_state_file_path();
+    for cand in [path.clone(), path.with_extension("json.bak")] {
+        if let Ok(raw) = fs::read_to_string(&cand) {
+            if serde_json::from_str::<serde_json::Value>(&raw).is_ok() {
+                return Some(raw);
+            }
+        }
+    }
+    None
 }

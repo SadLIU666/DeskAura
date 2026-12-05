@@ -472,6 +472,251 @@
   .diy-preview-box .pv-ico { width:28px; height:28px; border-radius:8px; background:rgba(255,255,255,0.12); display:flex; align-items:center; justify-content:center; font-size:15px; }
   .diy-preview-box.no-labels .pv-icons { opacity:0.42; }
   .diy-hint { font-size:11px; color:var(--text-sub); opacity:0.75; }
+
+  /* =========================================================================
+     DeskAura v0.7.6 — Apple Liquid Glass Optical Engine, Brightness Adaptation,
+     Non-Overlapping Boundary Collision Feedback, Smooth Spring & Privacy Mask
+     ========================================================================= */
+  :root {
+    --spring: cubic-bezier(0.32, 1.48, 0.52, 1);
+    --spring-soft: cubic-bezier(0.22, 1.22, 0.36, 1);
+    --fluid: cubic-bezier(0.22, 1, 0.36, 1);
+    --wallpaper-tint: 56, 189, 248;
+    --tint-strength: 0.14;
+    --bright-scrim: 0;
+    --box-pad-x: 12px;
+    --box-pad-y: 8px;
+    --hdr-height: 42px;
+    --widget-gap: 8px;
+    --grain-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.045'/%3E%3C/svg%3E");
+  }
+
+  body.theme-crystal {
+    --rim-alpha: 0.62;
+    --specular-alpha: 0.28;
+    --glass-blur: 26px;
+    --glass-sat: 195%;
+  }
+  body.theme-obsidian {
+    --rim-alpha: 0.32;
+    --specular-alpha: 0.11;
+    --glass-blur: 20px;
+    --glass-sat: 145%;
+  }
+  body.tint-off { --tint-strength: 0; }
+
+  /* 浅色/高亮度壁纸自适应压暗，确保文字与亮边始终清晰锐利 */
+  body.wallpaper-bright {
+    --bright-scrim: 0.24;
+  }
+  body.wallpaper-bright .fence-title,
+  body.wallpaper-bright .icon-name {
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.96), 0 0 8px rgba(0, 0, 0, 0.78);
+  }
+
+  /* 全局自适应界面密度 */
+  body.ui-compact { --box-pad-x: 8px; --box-pad-y: 5px; --hdr-height: 36px; --widget-gap: 5px; }
+  body.ui-cozy    { --box-pad-x: 16px; --box-pad-y: 12px; --hdr-height: 46px; --widget-gap: 11px; }
+
+  @keyframes liquidAuraShift {
+    0%   { background-position: 0% 0%, 0% 0%, 0% 50%, 0% 0%, 0% 0%; }
+    50%  { background-position: 0% 0%, 0% 0%, 100% 50%, 0% 0%, 0% 0%; }
+    100% { background-position: 0% 0%, 0% 0%, 0% 50%, 0% 0%, 0% 0%; }
+  }
+
+  .fence-box {
+    contain: layout style;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    box-shadow:
+      0 20px 48px rgba(0, 0, 0, 0.44),
+      0 4px 14px rgba(0, 0, 0, 0.26),
+      0 0 0 0.5px rgba(255, 255, 255, 0.12),
+      inset 0 1.25px 0.5px rgba(255, 255, 255, calc(var(--rim-alpha) + 0.12)),
+      inset 0 -1px 1px rgba(186, 230, 253, 0.14),
+      inset 1px 0 1px rgba(165, 243, 252, 0.10),
+      inset -1px 0 1px rgba(232, 121, 249, 0.08),
+      inset 0 0 28px rgba(var(--wallpaper-tint), calc(var(--tint-strength) * 0.72));
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat)) contrast(1.04);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat)) contrast(1.04);
+    transition:
+      opacity 0.26s var(--fluid),
+      box-shadow 0.28s var(--fluid),
+      border-color 0.22s var(--fluid),
+      border-radius 0.36s var(--spring),
+      height 0.36s var(--spring),
+      width 0.34s var(--spring-soft),
+      scale 0.26s var(--spring),
+      transform 0.36s var(--spring-soft);
+  }
+
+  .fence-box::before {
+    background-image:
+      radial-gradient(280px circle at var(--mx) var(--my), rgba(255, 255, 255, calc(var(--specular-alpha) * 1.15)), rgba(186, 230, 253, calc(var(--specular-alpha) * 0.28)) 38%, transparent 72%),
+      linear-gradient(180deg, rgba(255, 255, 255, calc(var(--specular-alpha) * 0.92)) 0%, rgba(255, 255, 255, 0.03) 20%, transparent 48%, rgba(var(--wallpaper-tint), var(--tint-strength)) 100%),
+      linear-gradient(125deg, rgba(56, 189, 248, 0.06) 0%, rgba(192, 132, 252, 0.05) 45%, rgba(var(--wallpaper-tint), calc(var(--tint-strength) * 0.55)) 100%),
+      linear-gradient(180deg, rgba(10, 12, 18, var(--bright-scrim)), rgba(10, 12, 18, var(--bright-scrim))),
+      var(--grain-svg);
+    background-size: 100% 100%, 100% 100%, 220% 220%, 100% 100%, 140px 140px;
+    background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, repeat;
+  }
+
+  body.liquid-flow .fence-box:not(.dragging)::before {
+    animation: liquidAuraShift 18s ease-in-out infinite;
+  }
+
+  /* 棱镜微色散晶边 */
+  .fence-box::after {
+    padding: 1.4px;
+    background: linear-gradient(
+      148deg,
+      rgba(255, 255, 255, calc(var(--rim-alpha) * 1.55)) 0%,
+      rgba(165, 243, 252, calc(var(--rim-alpha) * 0.95)) 16%,
+      rgba(255, 255, 255, 0.14) 42%,
+      rgba(255, 255, 255, 0.05) 68%,
+      rgba(232, 121, 249, calc(var(--rim-alpha) * 0.55)) 88%,
+      rgba(125, 211, 252, calc(var(--rim-alpha) * 0.85)) 100%
+    );
+  }
+
+  .fence-box:hover {
+    border-color: rgba(255, 255, 255, 0.30);
+    box-shadow:
+      0 24px 56px rgba(0, 0, 0, 0.50),
+      0 6px 18px rgba(0, 0, 0, 0.30),
+      0 0 0 0.5px rgba(255, 255, 255, 0.22),
+      inset 0 1.5px 1px rgba(255, 255, 255, calc(var(--rim-alpha) + 0.20)),
+      inset 0 -1px 1px rgba(186, 230, 253, 0.22),
+      inset 1px 0 1px rgba(165, 243, 252, 0.18),
+      inset -1px 0 1px rgba(232, 121, 249, 0.14),
+      inset 0 0 32px rgba(var(--wallpaper-tint), calc(var(--tint-strength) * 0.95));
+  }
+
+  /* 拖动时保留轻量液态毛玻璃，彻底消除「变实色块闪断」 */
+  .fence-box.dragging {
+    transition: box-shadow 0.18s ease, border-color 0.18s ease !important;
+    will-change: transform;
+    z-index: 500 !important;
+    border-color: rgba(125, 211, 252, 0.85) !important;
+    box-shadow:
+      0 28px 64px rgba(0, 0, 0, 0.58),
+      0 0 0 1.5px rgba(56, 189, 248, 0.85),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.52);
+    backdrop-filter: blur(12px) saturate(145%) !important;
+    -webkit-backdrop-filter: blur(12px) saturate(145%) !important;
+  }
+
+  /* 盒体碰撞边界反馈：移动触碰到相邻盒子边界时，相邻盒子亮起柔和冰蓝边界线 */
+  .fence-box.collision-bump {
+    border-color: rgba(103, 232, 249, 0.9) !important;
+    box-shadow:
+      0 20px 48px rgba(0, 0, 0, 0.44),
+      0 0 0 2px rgba(56, 189, 248, 0.52),
+      0 0 22px rgba(56, 189, 248, 0.35),
+      inset 0 1.25px 0 rgba(255, 255, 255, 0.55) !important;
+  }
+
+  /* 拖拽文件悬停引力下陷感 */
+  .fence-box.drag-over {
+    scale: 0.985;
+    border-color: rgba(103, 232, 249, 0.88) !important;
+    box-shadow:
+      0 0 0 2px rgba(56, 189, 248, 0.82),
+      0 14px 36px rgba(0, 0, 0, 0.48),
+      inset 0 0 36px rgba(56, 189, 248, 0.26) !important;
+  }
+  .fence-box.drag-over .icon-card { scale: 0.96; opacity: 0.82; }
+
+  /* 胶囊折叠态（无 DOM 重建，直接平滑缩放） */
+  .fence-box.collapsed {
+    height: var(--hdr-height) !important;
+    border-radius: 999px !important;
+    resize: none;
+  }
+  .fence-box.collapsed .fence-body {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.16s ease;
+  }
+  .fence-box:not(.collapsed) .fence-body {
+    opacity: 1;
+    transition: opacity 0.24s ease 0.06s;
+  }
+
+  .fence-box.docked-left.dock-hidden,
+  .fence-box.docked-right.dock-hidden { opacity: 0.82; border-radius: 20px !important; }
+  .fence-box.docked-left.dock-hidden::before { background: linear-gradient(90deg, transparent 70%, rgba(56, 189, 248, 0.55) 100%); }
+  .fence-box.docked-right.dock-hidden::before { background: linear-gradient(270deg, transparent 70%, rgba(56, 189, 248, 0.55) 100%); }
+
+  .fence-header { height: var(--hdr-height); padding: 0 var(--box-pad-x); }
+  .fence-body { padding: var(--box-pad-y) var(--box-pad-x) var(--box-pad-x); }
+  .fence-body.widget-body { gap: var(--widget-gap); }
+
+  /* 呼吸隐身模式 */
+  body.breathing-chrome .fence-box .hdr-btn {
+    opacity: 0; transform: scale(0.86);
+    transition: opacity 0.22s var(--fluid), transform 0.24s var(--spring), background 0.16s ease, color 0.16s ease;
+  }
+  body.breathing-chrome .fence-box .hdr-btn.locked { opacity: 0.55; transform: scale(0.95); }
+  body.breathing-chrome .fence-box .fence-badge { opacity: 0.46; transition: opacity 0.22s var(--fluid); }
+  body.breathing-chrome .fence-box .fence-body::-webkit-scrollbar-thumb { background: transparent; }
+  body.breathing-chrome .fence-box:hover .hdr-btn,
+  body.breathing-chrome .fence-box:focus-within .hdr-btn,
+  body.breathing-chrome .fence-box.dragging .hdr-btn { opacity: 0.92; transform: scale(1); }
+  body.breathing-chrome .fence-box:hover .hdr-btn:hover { opacity: 1; transform: scale(1.1); }
+  body.breathing-chrome .fence-box:hover .fence-badge,
+  body.breathing-chrome .fence-box:focus-within .fence-badge { opacity: 0.95; }
+  body.breathing-chrome .fence-box:hover .fence-body::-webkit-scrollbar-thumb,
+  body.breathing-chrome .fence-box:focus-within .fence-body::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.28); }
+
+  /* 隐私遮罩模式（共享屏幕 / 录屏防泄露，悬停单条自动清晰） */
+  body.privacy-mode .clip-text,
+  body.privacy-mode .todo-label,
+  body.privacy-mode .note-area {
+    filter: blur(7px);
+    transition: filter 0.2s var(--fluid);
+  }
+  body.privacy-mode .clip-item:hover .clip-text,
+  body.privacy-mode .todo-item:hover .todo-label,
+  body.privacy-mode .note-area:hover,
+  body.privacy-mode .note-area:focus {
+    filter: blur(0);
+  }
+
+  /* 顶部胶囊统一细线 SVG 图标样式 */
+  .pill-svg { width: 13.5px; height: 13.5px; flex-shrink: 0; display: inline-block; stroke: currentColor; stroke-width: 1.7; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+
+  .icon-card {
+    transition: background 0.18s ease, border-color 0.18s ease, transform 0.24s var(--spring), scale 0.24s var(--spring), opacity 0.2s ease, box-shadow 0.2s ease;
+  }
+  .icon-card:hover {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.18) 0%, rgba(var(--wallpaper-tint), calc(var(--tint-strength) * 0.75)) 100%);
+    border-color: rgba(255, 255, 255, 0.24);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.34);
+    transform: translateY(-2.5px);
+  }
+  .icon-card:active { transform: translateY(0) scale(0.93); }
+  .icon-card.folder-drop-target {
+    scale: 1.08;
+    background: rgba(52, 211, 153, 0.28) !important;
+    border: 1.5px solid rgba(110, 231, 183, 0.92) !important;
+    box-shadow: 0 0 22px rgba(52, 211, 153, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.4) !important;
+  }
+
+  #control-pill, #search-bar {
+    box-shadow:
+      0 14px 36px rgba(0, 0, 0, 0.44),
+      inset 0 1.25px 0.5px rgba(255, 255, 255, calc(var(--rim-alpha) + 0.12)),
+      inset 0 -1px 0 rgba(186, 230, 253, 0.15),
+      inset 0 0 18px rgba(var(--wallpaper-tint), calc(var(--tint-strength) * 0.65));
+  }
+  #ctx-menu {
+    box-shadow:
+      0 18px 44px rgba(0, 0, 0, 0.58),
+      inset 0 1.25px 0.5px rgba(255, 255, 255, calc(var(--rim-alpha) + 0.1)),
+      inset 0 0 20px rgba(var(--wallpaper-tint), calc(var(--tint-strength) * 0.55));
+    animation: ctxPop 0.18s var(--spring);
+  }
+
 </style>
 </head>
 <body>
@@ -491,13 +736,26 @@
   <div id="control-pill">
     <div id="pill-glider"></div>
     <div id="pill-handle"><span>✦ DeskAura</span></div>
-    <button class="pill-btn primary pill-collapsible" id="btn-add-box" title="新建分类盒子">＋ 新建</button>
+    <button class="pill-btn primary pill-collapsible" id="btn-add-box" title="新建分类盒子">
+      <svg class="pill-svg" viewBox="0 0 16 16"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>新建
+    </button>
     <span class="pill-sep pill-collapsible"></span>
-    <button class="pill-btn pill-collapsible" id="btn-arrange" title="一键整齐排列所有盒子">📐 整理</button>
-    <button class="pill-btn pill-collapsible" id="btn-search" title="全局搜索 (Alt+F)">🔍 搜索</button>
-    <button class="pill-btn pill-collapsible" id="btn-toggle" title="显隐盒子 (Alt+H)">👁️ 显隐</button>
+    <button class="pill-btn pill-collapsible" id="btn-arrange" title="一键整齐排列所有盒子">
+      <svg class="pill-svg" viewBox="0 0 16 16"><rect x="2.2" y="2.2" width="4.8" height="4.8" rx="1.2"/><rect x="9" y="2.2" width="4.8" height="4.8" rx="1.2"/><rect x="2.2" y="9" width="4.8" height="4.8" rx="1.2"/><rect x="9" y="9" width="4.8" height="4.8" rx="1.2"/></svg>整理
+    </button>
+    <button class="pill-btn pill-collapsible" id="btn-search" title="全局搜索 (Alt+F)">
+      <svg class="pill-svg" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.3"/><path d="M10.4 10.4L13.8 13.8"/></svg>搜索
+    </button>
+    <button class="pill-btn pill-collapsible" id="btn-toggle" title="显隐盒子 (Alt+H)">
+      <svg class="pill-svg" viewBox="0 0 16 16"><path d="M1.6 8s2.4-4.2 6.4-4.2S14.4 8 14.4 8s-2.4 4.2-6.4 4.2S1.6 8 1.6 8z"/><circle cx="8" cy="8" r="1.8"/></svg>显隐
+    </button>
+    <button class="pill-btn pill-collapsible" id="btn-privacy" title="隐私遮罩：模糊剪贴板/待办/随记正文，悬停查看">
+      <svg class="pill-svg" viewBox="0 0 16 16"><path d="M8 2.2l5 2v3.6c0 3-2.1 5.1-5 6-2.9-.9-5-3-5-6V4.2l5-2z"/></svg>隐私
+    </button>
     <span class="pill-sep pill-collapsible"></span>
-    <button class="pill-btn pill-collapsible" id="btn-settings" title="设置与功能格子">⚙️ 设置</button>
+    <button class="pill-btn pill-collapsible" id="btn-settings" title="设置与功能格子">
+      <svg class="pill-svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 2v1.6M8 12.4V14M2 8h1.6M12.4 8H14M3.8 3.8l1.1 1.1M11.1 11.1l1.1 1.1M12.2 3.8l-1.1 1.1M4.9 11.1l-1.1 1.1"/></svg>设置
+    </button>
     <button class="pill-btn more-btn pill-collapsible" id="btn-pill-more" title="更多操作">⋯</button>
   </div>
 
@@ -701,6 +959,9 @@
     weather:   { id: 'widget_weather',   widgetType: 'weather',   title: '实时天气', icon: '🌤️', w: 320, h: 225 }
   };
 
+  // 启动瞬间是否已有本地布局。原子备份恢复只应在此为空时介入：
+  // 否则后面的 deoverlap 会自动 saveState 写入默认布局，把恢复时机抢掉。
+  const hadStoredBoxesAtBoot = !!localStorage.getItem('deskaura_boxes_v2');
   let boxes = JSON.parse(localStorage.getItem('deskaura_boxes_v2') || 'null') || DEFAULT_BOXES;
 
   // ===== 间距统一（v0.6.4）：用户指定左右 63px / 上下 19px 作为所有文件格子的默认间距。
@@ -843,6 +1104,63 @@
     t._timer = setTimeout(() => t.classList.remove('show'), action ? 5200 : 2600);
   }
 
+  // ===== 多屏拓扑签名 & 原子文件备份 =====
+  function getTopologyKey() {
+    const dpr = Math.round((window.devicePixelRatio || 1) * 100);
+    return `${window.innerWidth}x${window.innerHeight}@${dpr}`;
+  }
+
+  function saveTopologySnapshot() {
+    try {
+      const all = JSON.parse(localStorage.getItem('deskaura_topology_layouts') || '{}');
+      const snap = {};
+      boxes.forEach(b => {
+        snap[b.id] = { x: b.x, y: b.y, w: b.w, h: b.h, edgeDock: b.edgeDock || '' };
+      });
+      all[getTopologyKey()] = snap;
+      const keys = Object.keys(all);
+      if (keys.length > 8) delete all[keys[0]];
+      localStorage.setItem('deskaura_topology_layouts', JSON.stringify(all));
+    } catch (_) {}
+  }
+
+  function tryRestoreTopologySnapshot() {
+    try {
+      const all = JSON.parse(localStorage.getItem('deskaura_topology_layouts') || '{}');
+      const snap = all[getTopologyKey()];
+      if (!snap) return false;
+      let restored = false;
+      boxes.forEach(b => {
+        if (snap[b.id]) {
+          b.x = snap[b.id].x;
+          b.y = snap[b.id].y;
+          if (snap[b.id].w) b.w = snap[b.id].w;
+          if (snap[b.id].h) b.h = snap[b.id].h;
+          b.edgeDock = snap[b.id].edgeDock || '';
+          clampBoxToViewport(b, window.innerWidth, window.innerHeight);
+          restored = true;
+        }
+      });
+      return restored;
+    } catch (_) { return false; }
+  }
+
+  let atomicSaveTimer = null;
+  function scheduleAtomicSave() {
+    if (!invoke) return;
+    clearTimeout(atomicSaveTimer);
+    atomicSaveTimer = setTimeout(() => {
+      try {
+        const payload = {
+          boxes, manualMap, hideNativeDeskIcons, autoCollapsePill, glassPreset,
+          clipboardHistory, todoList, noteData, layoutViewport,
+          liquidOpts: typeof liquidOpts === 'object' ? liquidOpts : undefined
+        };
+        invoke('save_app_state_atomic', { jsonStr: JSON.stringify(payload) }).catch(() => {});
+      } catch (_) {}
+    }, 600);
+  }
+
   function saveState() {
     localStorage.setItem('deskaura_boxes_v2', JSON.stringify(boxes));
     localStorage.setItem('deskaura_manual_map', JSON.stringify(manualMap));
@@ -850,6 +1168,8 @@
     localStorage.setItem('deskaura_auto_pill', autoCollapsePill ? '1' : '0');
     localStorage.setItem('deskaura_glass_preset', glassPreset);
     localStorage.setItem('deskaura_layout_viewport', JSON.stringify(layoutViewport));
+    saveTopologySnapshot();
+    scheduleAtomicSave();
   }
 
   function saveWidgetData() {
@@ -857,6 +1177,174 @@
     localStorage.setItem('deskaura_todo_list', JSON.stringify(todoList));
     localStorage.setItem('deskaura_note_data', JSON.stringify(noteData));
     if (weatherCache) localStorage.setItem('deskaura_weather_cache', JSON.stringify(weatherCache));
+    scheduleAtomicSave();
+  }
+
+  // =========================================================================
+  // 盒体边界防重叠物理引擎 (Non-Overlapping Collision & Boundary Separation)
+  // 任何移动、缩放、新建盒子/功能格子都严格保持至少 BOX_MARGIN 像素边界感
+  // =========================================================================
+  const BOX_MARGIN = 14;
+  let boxCollisionEnabled = localStorage.getItem('deskaura_box_collision') !== '0';
+
+  function getBoxBounds(b, ox, oy, ow, oh) {
+    const hdrH = document.body.classList.contains('ui-compact') ? 36 : (document.body.classList.contains('ui-cozy') ? 46 : 42);
+    const x = ox !== undefined ? ox : b.x;
+    const y = oy !== undefined ? oy : b.y;
+    const w = ow !== undefined ? ow : (b.w || 340);
+    const h = oh !== undefined ? oh : (b.collapsed ? hdrH : (b.h || 300));
+    return { x, y, w, h };
+  }
+
+  function rectsOverlap(a, b, margin = BOX_MARGIN) {
+    return !(
+      a.x + a.w + margin <= b.x ||
+      a.x >= b.x + b.w + margin ||
+      a.y + a.h + margin <= b.y ||
+      a.y >= b.y + b.h + margin
+    );
+  }
+
+  function getActiveOtherBoxes(ignoreId) {
+    return boxes.filter(o => o.id !== ignoreId && !o.edgeDock);
+  }
+
+  function clampCoordsToScreen(x, y, w, h) {
+    const maxX = Math.max(0, window.innerWidth - w);
+    const maxY = Math.max(0, window.innerHeight - Math.min(h, 42));
+    return {
+      x: Math.round(Math.max(0, Math.min(maxX, x))),
+      y: Math.round(Math.max(0, Math.min(maxY, y)))
+    };
+  }
+
+  function hasAnyOverlap(cand, ignoreId, margin = BOX_MARGIN) {
+    const others = getActiveOtherBoxes(ignoreId);
+    for (const o of others) {
+      if (rectsOverlap(cand, getBoxBounds(o), margin)) return true;
+    }
+    return false;
+  }
+
+  // 拖动时实时防重叠：计算最小推出向量 + 沿相邻盒子边界顺滑贴边滑动
+  function resolveBoxCollision(dragId, candX, candY, w, h, fallbackX, fallbackY) {
+    const collidedIds = new Set();
+    if (!boxCollisionEnabled) {
+      const c = clampCoordsToScreen(candX, candY, w, h);
+      return { x: c.x, y: c.y, collidedIds };
+    }
+
+    const others = getActiveOtherBoxes(dragId).map(o => ({ id: o.id, rect: getBoxBounds(o) }));
+    let pos = clampCoordsToScreen(candX, candY, w, h);
+
+    // 检测初步碰撞并尝试最小轴向推出（最多 6 轮迭代处理多盒角落）
+    for (let iter = 0; iter < 6; iter++) {
+      let moved = false;
+      for (const { id, rect: o } of others) {
+        const cur = { x: pos.x, y: pos.y, w, h };
+        if (!rectsOverlap(cur, o, BOX_MARGIN)) continue;
+        collidedIds.add(id);
+
+        const pushLeft  = (o.x - BOX_MARGIN - w) - pos.x;   // 负值：往左推
+        const pushRight = (o.x + o.w + BOX_MARGIN) - pos.x; // 正值：往右推
+        const pushUp    = (o.y - BOX_MARGIN - h) - pos.y;   // 负值：往上推
+        const pushDown  = (o.y + o.h + BOX_MARGIN) - pos.y; // 正值：往下推
+
+        const candidates = [
+          { dx: pushLeft, dy: 0 },
+          { dx: pushRight, dy: 0 },
+          { dx: 0, dy: pushUp },
+          { dx: 0, dy: pushDown }
+        ].filter(c => {
+          const nx = pos.x + c.dx;
+          const ny = pos.y + c.dy;
+          return nx >= 0 && nx + w <= window.innerWidth && ny >= 0 && ny + Math.min(h, 42) <= window.innerHeight;
+        }).sort((a, b) => (Math.abs(a.dx) + Math.abs(a.dy)) - (Math.abs(b.dx) + Math.abs(b.dy)));
+
+        if (candidates.length > 0) {
+          pos = clampCoordsToScreen(pos.x + candidates[0].dx, pos.y + candidates[0].dy, w, h);
+          moved = true;
+        }
+      }
+      if (!moved) break;
+    }
+
+    // 若仍存在重叠（例如卡在两个盒子狭缝中），尝试仅沿单轴顺滑滑动，彻底禁止穿透重合
+    if (hasAnyOverlap({ x: pos.x, y: pos.y, w, h }, dragId, BOX_MARGIN)) {
+      const slideX = clampCoordsToScreen(candX, fallbackY, w, h);
+      if (!hasAnyOverlap({ x: slideX.x, y: slideX.y, w, h }, dragId, BOX_MARGIN)) {
+        return { x: slideX.x, y: slideX.y, collidedIds };
+      }
+      const slideY = clampCoordsToScreen(fallbackX, candY, w, h);
+      if (!hasAnyOverlap({ x: slideY.x, y: slideY.y, w, h }, dragId, BOX_MARGIN)) {
+        return { x: slideY.x, y: slideY.y, collidedIds };
+      }
+      return { x: fallbackX, y: fallbackY, collidedIds };
+    }
+
+    return { x: pos.x, y: pos.y, collidedIds };
+  }
+
+  // 缩放尺寸时限制最大宽高，防止拉大盒子覆盖相邻盒子
+  function clampBoxSizeAgainstNeighbors(box, candW, candH) {
+    if (!boxCollisionEnabled || box.edgeDock) return { w: candW, h: candH };
+    let w = candW, h = candH;
+    const others = getActiveOtherBoxes(box.id).map(o => getBoxBounds(o));
+    for (const o of others) {
+      const test = { x: box.x, y: box.y, w, h };
+      if (!rectsOverlap(test, o, BOX_MARGIN)) continue;
+      // 如果原盒子在对方左侧，限制右边缘不越界
+      const maxAllowedW = o.x - BOX_MARGIN - box.x;
+      const maxAllowedH = o.y - BOX_MARGIN - box.y;
+      if (maxAllowedW >= 180 && (box.x + (box.w || 340) <= o.x)) {
+        w = Math.min(w, maxAllowedW);
+      } else if (maxAllowedH >= 120 && (box.y + (box.h || 300) <= o.y)) {
+        h = Math.min(h, maxAllowedH);
+      }
+    }
+    return { w: Math.max(180, Math.round(w)), h: Math.max(120, Math.round(h)) };
+  }
+
+  // 为新建盒子或新开启的功能格子寻找不与任何现有盒子重合的空位
+  function findFreeSpotForBox(w, h, prefX = 40, prefY = 64, ignoreId = null) {
+    const start = clampCoordsToScreen(prefX, prefY, w, h);
+    if (!boxCollisionEnabled || !hasAnyOverlap({ x: start.x, y: start.y, w, h }, ignoreId, BOX_MARGIN)) {
+      return start;
+    }
+    const step = 28;
+    const maxX = Math.max(16, window.innerWidth - w - 16);
+    const maxY = Math.max(64, window.innerHeight - h - 16);
+    // 优先从右侧/空白网格扫描
+    for (let y = 64; y <= maxY; y += step) {
+      for (let x = 24; x <= maxX; x += step) {
+        if (!hasAnyOverlap({ x, y, w, h }, ignoreId, BOX_MARGIN)) {
+          return { x, y };
+        }
+      }
+    }
+    return start;
+  }
+
+  // 启动或分辨率变化时自动解开任何已重合的盒子
+  function deoverlapAllBoxes() {
+    if (!boxCollisionEnabled) return false;
+    let changed = false;
+    const placed = [];
+    for (const b of boxes) {
+      if (b.edgeDock) continue;
+      const rect = getBoxBounds(b);
+      const conflict = placed.some(p => rectsOverlap(rect, p, BOX_MARGIN));
+      if (conflict) {
+        const spot = findFreeSpotForBox(rect.w, rect.h, b.x, b.y, b.id);
+        if (spot.x !== b.x || spot.y !== b.y) {
+          b.x = spot.x;
+          b.y = spot.y;
+          changed = true;
+        }
+      }
+      placed.push(getBoxBounds(b));
+    }
+    return changed;
   }
 
   function syncClipboardBackendState() {
@@ -1922,12 +2410,29 @@
       // 锁定 / 外观 / 关闭已统一收进「⋯」菜单，标题栏不再有独立按钮
 
       const header = el.querySelector('.fence-header');
+      // 双击标题栏：直接切换类名，保留 DOM 让弹簧高度与胶囊圆角过渡动画完整播放
       header.addEventListener('dblclick', (e) => {
         if (e.target.closest('.hdr-btn, .portal-back-btn')) return;
         e.stopPropagation();
         box.collapsed = !box.collapsed;
+        el.classList.toggle('collapsed', box.collapsed);
+        if (box.collapsed) {
+          el.style.height = '';
+        } else {
+          // 展开时检查是否会压到下方盒子，若重合则平滑推开到安全位置
+          const h = box.h || 300;
+          el.style.height = h + 'px';
+          if (boxCollisionEnabled && !box.edgeDock) {
+            const resolved = resolveBoxCollision(box.id, box.x, box.y, box.w || 340, h, box.x, box.y);
+            if (resolved.x !== box.x || resolved.y !== box.y) {
+              box.x = resolved.x;
+              box.y = resolved.y;
+              el.style.transform = `translate3d(${box.x}px, ${box.y}px, 0)`;
+            }
+          }
+        }
         saveState();
-        renderDesktop(document.getElementById('search-input').value);
+        setTimeout(syncHitRects, 360);
       });
 
       header.addEventListener('mousedown', (e) => {
@@ -1943,22 +2448,41 @@
         let curX = origX;
         let curY = origY;
         let rafPending = false;
+        let lastBumpedIds = new Set();
 
         if (invoke) invoke('set_interacting', { active: true });
         el.classList.remove('dock-hidden', 'docked-left', 'docked-right');
         el.classList.add('dragging');
 
+        // 对齐线同时包含其他盒子的边缘 + 带 BOX_MARGIN 边界感的相邻贴合线
         const otherEdgesX = [16, window.innerWidth - 16];
         const otherEdgesY = [16, window.innerHeight - 16];
         boxes.forEach(other => {
-          if (other.id === box.id) return;
-          otherEdgesX.push(other.x, other.x + (other.w || 340));
-          otherEdgesY.push(other.y, other.y + (other.collapsed ? 42 : (other.h || 300)));
+          if (other.id === box.id || other.edgeDock) return;
+          const ob = getBoxBounds(other);
+          otherEdgesX.push(ob.x, ob.x + ob.w, ob.x - BOX_MARGIN, ob.x + ob.w + BOX_MARGIN);
+          otherEdgesY.push(ob.y, ob.y + ob.h, ob.y - BOX_MARGIN, ob.y + ob.h + BOX_MARGIN);
         });
 
         const guideV = document.getElementById('guide-v');
         const guideH = document.getElementById('guide-h');
         const SNAP_DIST = 10;
+
+        const updateBumpVisuals = (nextIds) => {
+          lastBumpedIds.forEach(id => {
+            if (!nextIds.has(id)) {
+              const node = document.querySelector(`.fence-box[data-id="${id}"]`);
+              if (node) node.classList.remove('collision-bump');
+            }
+          });
+          nextIds.forEach(id => {
+            if (!lastBumpedIds.has(id)) {
+              const node = document.querySelector(`.fence-box[data-id="${id}"]`);
+              if (node) node.classList.add('collision-bump');
+            }
+          });
+          lastBumpedIds = nextIds;
+        };
 
         const onMove = (ev) => {
           let nextX = Math.max(0, Math.min(window.innerWidth - curW, origX + (ev.clientX - startMouseX)));
@@ -1974,13 +2498,16 @@
             if (Math.abs(nextY + curH - edge) < SNAP_DIST) { nextY = edge - curH; snappedH = edge; break; }
           }
 
-          curX = Math.round(nextX);
-          curY = Math.round(nextY);
+          // 实时盒体防重叠与边界贴边滑动
+          const resolved = resolveBoxCollision(box.id, nextX, nextY, curW, curH, curX, curY);
+          curX = resolved.x;
+          curY = resolved.y;
 
           if (!rafPending) {
             rafPending = true;
             requestAnimationFrame(() => {
               el.style.transform = `translate3d(${curX}px, ${curY}px, 0)`;
+              updateBumpVisuals(resolved.collidedIds);
               if (snappedV !== null) { guideV.style.left = snappedV + 'px'; guideV.style.display = 'block'; } else { guideV.style.display = 'none'; }
               if (snappedH !== null) { guideH.style.top = snappedH + 'px'; guideH.style.display = 'block'; } else { guideH.style.display = 'none'; }
               rafPending = false;
@@ -1992,11 +2519,13 @@
           document.removeEventListener('mousemove', onMove);
           document.removeEventListener('mouseup', onUp);
           el.classList.remove('dragging');
+          updateBumpVisuals(new Set());
           guideV.style.display = 'none';
           guideH.style.display = 'none';
           box.x = curX;
           box.y = curY;
 
+          const prevDock = box.edgeDock || '';
           if (curX <= 6) {
             box.edgeDock = 'left';
             showToast(`「${box.title}」已贴左边自动收起（鼠标靠近滑出）`);
@@ -2009,7 +2538,11 @@
 
           saveState();
           if (invoke) invoke('set_interacting', { active: false });
-          renderDesktop(document.getElementById('search-input').value);
+          if (box.edgeDock !== prevDock) {
+            renderDesktop(document.getElementById('search-input').value);
+          } else {
+            syncHitRects();
+          }
         };
 
         document.addEventListener('mousemove', onMove);
@@ -2032,9 +2565,16 @@
           if (el.isConnected) {
             el.classList.remove('dragging');
             if (!box.collapsed) {
-              const w = Math.round(el.offsetWidth);
-              const h = Math.round(el.offsetHeight);
-              if (w > 80 && h > 60) { box.w = w; box.h = h; saveState(); }
+              const rawW = Math.round(el.offsetWidth);
+              const rawH = Math.round(el.offsetHeight);
+              if (rawW > 80 && rawH > 60) {
+                const clamped = clampBoxSizeAgainstNeighbors(box, rawW, rawH);
+                box.w = clamped.w;
+                box.h = clamped.h;
+                el.style.width = box.w + 'px';
+                el.style.height = box.h + 'px';
+                saveState();
+              }
             }
             syncHitRects();
           }
@@ -2319,12 +2859,13 @@
       if (idx >= 0) return;
       const preset = WIDGET_PRESETS[wt];
       if (!preset) return;
-      const posX = Math.max(40, window.innerWidth - preset.w - 48);
-      const posY = 68 + (boxes.filter(b => b.widgetType && b.widgetType !== 'files').length * 44);
+      const prefX = Math.max(40, window.innerWidth - preset.w - 48);
+      const prefY = 68 + (boxes.filter(b => b.widgetType && b.widgetType !== 'files').length * 44);
+      const freeSpot = findFreeSpotForBox(preset.w, preset.h, prefX, prefY);
       boxes.push({
         ...preset,
-        x: posX,
-        y: Math.min(posY, Math.max(68, window.innerHeight - preset.h - 24)),
+        x: freeSpot.x,
+        y: freeSpot.y,
         color: DEFAULT_GLASS_COLOR,
         opacity: DEFAULT_GLASS_OPACITY,
         radius: 18,
@@ -2572,8 +3113,10 @@
         Object.assign(target, { title, icon, exts, color: selectedColor, opacity, radius, iconSize: selectedIconSize, density: selectedDensity, gapX: selectedGapX, gapY: selectedGapY, hideLabels, edgeDock: nextDock, x: nextX, portalPath: pickedPortalPath });
       }
     } else {
-      const initX = wantEdgeDock ? 0 : 120 + (boxes.length % 4) * 36;
-      boxes.push({ id: 'box_' + Date.now(), widgetType: 'files', title, icon, x: initX, y: 90 + (boxes.length % 4) * 36, w: 340, h: 300, color: selectedColor, opacity, radius, iconSize: selectedIconSize, density: selectedDensity, gapX: selectedGapX, gapY: selectedGapY, hideLabels, locked: false, collapsed: false, edgeDock: wantEdgeDock ? 'left' : '', sortBy: 'manual', customOrder: [], exts, portalPath: pickedPortalPath });
+      const spot = wantEdgeDock
+        ? { x: 0, y: 90 + (boxes.length % 4) * 36 }
+        : findFreeSpotForBox(340, 300, 120 + (boxes.length % 4) * 36, 90 + (boxes.length % 4) * 36);
+      boxes.push({ id: 'box_' + Date.now(), widgetType: 'files', title, icon, x: spot.x, y: spot.y, w: 340, h: 300, color: selectedColor, opacity, radius, iconSize: selectedIconSize, density: selectedDensity, gapX: selectedGapX, gapY: selectedGapY, hideLabels, locked: false, collapsed: false, edgeDock: wantEdgeDock ? 'left' : '', sortBy: 'manual', customOrder: [], exts, portalPath: pickedPortalPath });
     }
     saveState(); gapBackup = null; diyBackup = null; closeModal(); await init();
   });
@@ -2925,16 +3468,24 @@
   }
 
   function arrangeAllBoxes() {
-    const startX = 36, startY = 64, gap = 20, colW = 340;
+    const startX = 36, startY = 64, gap = Math.max(20, BOX_MARGIN + 6), colW = 340;
     let curX = startX, curY = startY;
+    const hdrH = document.body.classList.contains('ui-compact') ? 36 : (document.body.classList.contains('ui-cozy') ? 46 : 42);
     boxes.forEach(b => {
       if (b.locked || b.edgeDock) return;
-      const h = b.collapsed ? 42 : (b.h || 300);
+      const h = b.collapsed ? hdrH : (b.h || 300);
       if (curY + h > window.innerHeight - 24) { curY = startY; curX += colW + gap; }
       b.x = curX; b.y = curY; b.w = colW;
       curY += h + gap;
+      const node = document.querySelector(`.fence-box[data-id="${b.id}"]`);
+      if (node) {
+        node.style.transform = `translate3d(${b.x}px, ${b.y}px, 0)`;
+        node.style.width = b.w + 'px';
+        if (typeof node.__applyColumns === 'function') node.__applyColumns();
+      }
     });
-    saveState(); renderDesktop();
+    saveState();
+    setTimeout(syncHitRects, 380);
   }
 
   // 顶部胶囊只留高频操作，其余全部收进「⋯」下拉，短一半且分组清晰
@@ -3066,9 +3617,11 @@
     resizeTimer = setTimeout(() => {
       const now = { w: window.innerWidth, h: window.innerHeight };
       if (now.w === layoutViewport.w && now.h === layoutViewport.h) return;
-      const moved = rescaleBoxes(layoutViewport, now);
+      const restored = tryRestoreTopologySnapshot();
+      const moved = restored || rescaleBoxes(layoutViewport, now);
+      const separated = deoverlapAllBoxes();
       layoutViewport = now;
-      if (moved) {
+      if (moved || separated) {
         saveState();
         renderDesktop(searchInput.value);
       }
@@ -3293,6 +3846,17 @@
       const p = ev.payload || {};
       const key = p.key, value = p.value;
       if (key === 'glassPreset') { applyGlassPreset(value); saveState(); }
+      else if (key === 'wallpaperTint') { applyLiquidOptions({ wallpaperTint: !!value }); }
+      else if (key === 'liquidFlow') { applyLiquidOptions({ liquidFlow: !!value }); }
+      else if (key === 'breathingChrome') { applyLiquidOptions({ breathingChrome: !!value }); }
+      else if (key === 'privacyMode') { applyLiquidOptions({ privacyMode: !!value }); }
+      else if (key === 'boxCollision') {
+        boxCollisionEnabled = !!value;
+        localStorage.setItem('deskaura_box_collision', boxCollisionEnabled ? '1' : '0');
+        if (boxCollisionEnabled && deoverlapAllBoxes()) { saveState(); renderDesktop(searchInput.value); }
+      }
+      else if (key === 'uiDensity') { applyLiquidOptions({ uiDensity: value || 'normal' }); }
+      else if (key === 'refreshWallpaperTint') { refreshWallpaperTint(true); }
       else if (key === 'autoCollapsePill') { autoCollapsePill = !!value; saveState(); applyPillAutoCollapseState(); }
       else if (key === 'hideNativeDeskIcons') {
         if (hideNativeDeskIcons !== !!value) {
@@ -3332,6 +3896,11 @@
       localStorage.removeItem('deskaura_weather_cache');
       renderDesktop(document.getElementById('search-input').value);
     });
+    listen('wallpaper-changed', (ev) => {
+      if (liquidOpts.wallpaperTint && ev.payload) {
+        applyWallpaperTintPayload(ev.payload, false);
+      }
+    });
   }
 
   window.addEventListener('contextmenu', (e) => {
@@ -3351,17 +3920,110 @@
     if (!busy) invoke('set_interacting', { active: false }).catch(() => {});
   }, 4000);
 
+  // ===== Top-level Apple Liquid Glass 视觉选项、壁纸亮度自适应与隐私模式 =====
+  let liquidOpts = {
+    wallpaperTint: localStorage.getItem('deskaura_wallpaper_tint') !== '0',
+    liquidFlow: localStorage.getItem('deskaura_liquid_flow') !== '0',
+    breathingChrome: localStorage.getItem('deskaura_breathing_chrome') !== '0',
+    privacyMode: localStorage.getItem('deskaura_privacy_mode') === '1',
+    uiDensity: localStorage.getItem('deskaura_ui_density') || 'normal',
+  };
+
+  function updatePrivacyButtonUI() {
+    const btn = document.getElementById('btn-privacy');
+    if (btn) btn.classList.toggle('active', !!liquidOpts.privacyMode);
+  }
+
+  function applyLiquidOptions(patch = {}) {
+    Object.assign(liquidOpts, patch);
+    localStorage.setItem('deskaura_wallpaper_tint', liquidOpts.wallpaperTint ? '1' : '0');
+    localStorage.setItem('deskaura_liquid_flow', liquidOpts.liquidFlow ? '1' : '0');
+    localStorage.setItem('deskaura_breathing_chrome', liquidOpts.breathingChrome ? '1' : '0');
+    localStorage.setItem('deskaura_privacy_mode', liquidOpts.privacyMode ? '1' : '0');
+    localStorage.setItem('deskaura_ui_density', liquidOpts.uiDensity);
+
+    document.body.classList.toggle('tint-off', !liquidOpts.wallpaperTint);
+    document.body.classList.toggle('liquid-flow', !!liquidOpts.liquidFlow);
+    document.body.classList.toggle('breathing-chrome', !!liquidOpts.breathingChrome);
+    document.body.classList.toggle('privacy-mode', !!liquidOpts.privacyMode);
+    document.body.classList.remove('ui-compact', 'ui-cozy');
+    if (liquidOpts.uiDensity === 'compact') document.body.classList.add('ui-compact');
+    else if (liquidOpts.uiDensity === 'cozy') document.body.classList.add('ui-cozy');
+    updatePrivacyButtonUI();
+    requestAnimationFrame(syncHitRects);
+  }
+
+  function applyWallpaperTintPayload(payload, notify = false) {
+    if (!payload) return;
+    let r, g, b, lum = 0.35;
+    if (Array.isArray(payload) && payload.length === 3) {
+      [r, g, b] = payload;
+    } else if (typeof payload === 'object' && typeof payload.r === 'number') {
+      r = payload.r; g = payload.g; b = payload.b;
+      if (typeof payload.luminance === 'number') lum = payload.luminance;
+    } else return;
+    const val = `${r}, ${g}, ${b}`;
+    document.documentElement.style.setProperty('--wallpaper-tint', val);
+    document.body.classList.toggle('wallpaper-bright', lum > 0.62);
+    localStorage.setItem('deskaura_wallpaper_rgb', val);
+    localStorage.setItem('deskaura_wallpaper_lum', String(lum.toFixed(3)));
+    if (notify) showToast('已从当前壁纸重新拾取环境光与亮度对比度');
+  }
+
+  async function refreshWallpaperTint(notify = false) {
+    if (!invoke) return;
+    try {
+      const tint = await invoke('get_wallpaper_tint');
+      if (tint) applyWallpaperTintPayload(tint, notify);
+    } catch (_) {}
+  }
+
+  const btnPrivacy = document.getElementById('btn-privacy');
+  if (btnPrivacy) {
+    btnPrivacy.addEventListener('click', () => {
+      applyLiquidOptions({ privacyMode: !liquidOpts.privacyMode });
+      if (window.__TAURI__?.event) window.__TAURI__.event.emit('settings-changed', { key: 'privacyMode', value: liquidOpts.privacyMode });
+      showToast(liquidOpts.privacyMode ? '已开启隐私遮罩（悬停单条可临时查看）' : '已关闭隐私遮罩');
+    });
+  }
+
+  const cachedRgb = localStorage.getItem('deskaura_wallpaper_rgb');
+  const cachedLum = parseFloat(localStorage.getItem('deskaura_wallpaper_lum') || '0.35');
+  if (cachedRgb) {
+    document.documentElement.style.setProperty('--wallpaper-tint', cachedRgb);
+    document.body.classList.toggle('wallpaper-bright', cachedLum > 0.62);
+  }
+
+  // 若 localStorage 为空（如重装或 WebView2 目录重置），尝试从 Rust 原子备份 state.json 自动恢复
+  async function bootHydrateFromAtomicIfEmpty() {
+    if (!invoke || hadStoredBoxesAtBoot) return;
+    try {
+      const raw = await invoke('load_app_state_atomic');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.boxes) && parsed.boxes.length > 0) {
+          await applyImportedConfig(parsed);
+          showToast('已从本地原子备份自动恢复桌面布局');
+        }
+      }
+    } catch (_) {}
+  }
+
+  applyLiquidOptions();
   applyGlassPreset(glassPreset);
   updateDeskIconsButtonUI();
   applyPillAutoCollapseState();
   syncClipboardBackendState();
+  if (deoverlapAllBoxes()) saveState();
   if (invoke) {
-    // 同步「自动收纳」开关到后端
     invoke('set_auto_organize', { enable: localStorage.getItem('deskaura_auto_organize') !== '0' }).catch(() => {});
+    refreshWallpaperTint(false);
   }
   if (hideNativeDeskIcons && invoke) invoke('toggle_native_desktop_icons', { hide: true });
-  init();
-  emitWidgetState();
+  bootHydrateFromAtomicIfEmpty().then(() => {
+    init();
+    emitWidgetState();
+  });
 </script>
 </body>
 </html>

@@ -57,3 +57,11 @@ pub struct AppState {
     pub desktop_icons_hidden: Arc<AtomicBool>,
     pub auto_organize: Arc<AtomicBool>,
 }
+
+#[derive(Serialize, Clone, Debug)]
+pub struct WallpaperTint {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+    pub luminance: f32,
+}

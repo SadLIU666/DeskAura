@@ -11,8 +11,8 @@ use windows::Win32::System::DataExchange::{
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, RegisterClassW,
-    TranslateMessage, CW_USEDEFAULT, HWND_MESSAGE, MSG, WINDOW_EX_STYLE, WINDOW_STYLE,
-    WM_CLIPBOARDUPDATE, WNDCLASSW,
+    TranslateMessage, CW_USEDEFAULT, MSG, SPI_SETDESKWALLPAPER, WINDOW_EX_STYLE, WINDOW_STYLE,
+    WM_CLIPBOARDUPDATE, WM_SETTINGCHANGE, WNDCLASSW,
 };
 
 const CF_UNICODETEXT_U32: u32 = 13;
@@ -128,6 +128,28 @@ unsafe extern "system" fn clip_wnd_proc(
         }
         return LRESULT(0);
     }
+    if msg == WM_SETTINGCHANGE {
+        let is_wallpaper = wparam.0 == SPI_SETDESKWALLPAPER.0 as usize
+            || (lparam.0 != 0 && {
+                let ptr = lparam.0 as *const u16;
+                let mut len = 0usize;
+                while len < 32 && *ptr.add(len) != 0 {
+                    len += 1;
+                }
+                let s = String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len));
+                s.eq_ignore_ascii_case("WallPaper")
+            });
+        if is_wallpaper {
+            if let Some(app) = APP_HANDLE_CELL.get().cloned() {
+                thread::spawn(move || {
+                    thread::sleep(std::time::Duration::from_millis(180));
+                    if let Some(tint) = crate::icons::extract_wallpaper_tint() {
+                        let _ = app.emit("wallpaper-changed", tint);
+                    }
+                });
+            }
+        }
+    }
     DefWindowProcW(hwnd, msg, wparam, lparam)
 }
 
@@ -150,7 +172,7 @@ pub fn spawn_clipboard_listener(app: AppHandle) {
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
-            HWND_MESSAGE,
+            HWND::default(),
             None,
             None,
             None,
