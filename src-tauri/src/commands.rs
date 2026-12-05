@@ -2,7 +2,6 @@ use crate::clipboard_watch::{set_clipboard_watch_enabled, write_clipboard_unicod
 use crate::desktop::{native_desktop_icons_actually_visible, persist_icons_hidden_flag, set_native_desktop_icons_visible, set_window_peek_mode};
 use crate::icons::{extract_native_icon, save_disk_cache_async};
 use crate::models::{AppState, DesktopItem, HitRect, IconCacheEntry};
-use std::collections::HashMap;
 use std::collections::HashSet;
 use crate::organizer::{desktop_scan_paths, ensure_bundle_folder};
 use notify::{RecursiveMode, Watcher};
@@ -12,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::Ordering;
 use std::time::UNIX_EPOCH;
-use tauri::State;
+use tauri::{Manager, State};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{BOOL, ERROR_SUCCESS, HWND};
 use windows::Win32::System::Com::{
@@ -118,6 +117,12 @@ pub fn set_autostart(enable: bool) -> Result<bool, String> {
                 let _ = RegCloseKey(hkey);
                 e.to_string()
             })?;
+            // 阻止调试版注册自启动：target\debug 会在 cargo clean 后失效
+            let exe_lower = exe.to_string_lossy().to_lowercase();
+            if exe_lower.contains(r"target\debug") || exe_lower.contains("target/debug") {
+                let _ = RegCloseKey(hkey);
+                return Err("当前为调试版 (target\\debug)，已阻止注册自启动，请使用正式安装版".into());
+            }
             let val = format!("\"{}\"", exe.to_string_lossy());
             let wide: Vec<u16> = val.encode_utf16().chain(std::iter::once(0)).collect();
             let bytes = std::slice::from_raw_parts(wide.as_ptr() as *const u8, wide.len() * 2);
@@ -229,18 +234,48 @@ pub fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
 }
 
+#[tauri::command]
+pub fn open_settings_window(app: tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("settings") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+}
+
+#[tauri::command]
+pub fn set_auto_organize(enable: bool, state: State<AppState>) -> bool {
+    state.auto_organize.store(enable, Ordering::SeqCst);
+    enable
+}
+
+#[tauri::command]
+pub fn get_auto_organize(state: State<AppState>) -> bool {
+    state.auto_organize.load(Ordering::SeqCst)
+}
+
+#[tauri::command]
+pub fn get_app_version(app: tauri::AppHandle) -> String {
+    app.package_info().version.to_string()
+}
+
 fn scan_directories(dirs_to_scan: Vec<PathBuf>, state: &State<AppState>) -> Vec<DesktopItem> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
 
-    let mut items = Vec::new();
-    let mut cache_dirty = false;
-    let mut cache_guard = state.icon_cache.lock().ok();
-
+    // Phase 1: 收集目录条目（不持锁）
+    struct ScanEntry {
+        path_str: String,
+        display_name: String,
+        ext: String,
+        is_dir: bool,
+        modified: u64,
+    }
+    let mut entries: Vec<ScanEntry> = Vec::new();
     for dir in dirs_to_scan {
-        if let Ok(entries) = fs::read_dir(dir) {
-            for entry in entries.flatten() {
+        if let Ok(entries_iter) = fs::read_dir(dir) {
+            for entry in entries_iter.flatten() {
                 let path = entry.path();
                 let name = entry.file_name().to_string_lossy().to_string();
 
@@ -248,13 +283,10 @@ fn scan_directories(dirs_to_scan: Vec<PathBuf>, state: &State<AppState>) -> Vec<
                     continue;
                 }
 
-                let is_dir = path.is_dir();
                 let ext = path
                     .extension()
                     .map(|e| e.to_string_lossy().to_lowercase())
                     .unwrap_or_default();
-                let modified = file_modified(&path);
-
                 let display_name = if ext == "lnk" {
                     name.trim_end_matches(".lnk")
                         .trim_end_matches(".LNK")
@@ -263,63 +295,85 @@ fn scan_directories(dirs_to_scan: Vec<PathBuf>, state: &State<AppState>) -> Vec<
                     name
                 };
 
-                let path_str = path.to_string_lossy().to_string();
-                let icon_data = if let Some(ref mut cache) = cache_guard {
-                    if let Some(cached) = cache.get_mut(&path_str) {
-                        if modified == 0 || cached.modified == modified {
-                            cached.touched = state.cache_seq.fetch_add(1, Ordering::Relaxed);
-                            Some(cached.data.clone())
-                        } else {
-                            cache.remove(&path_str);
-                            extract_and_store(&path, &path_str, modified, cache, &mut cache_dirty, state)
-                        }
-                    } else {
-                        extract_and_store(&path, &path_str, modified, cache, &mut cache_dirty, state)
-                    }
-                } else {
-                    extract_native_icon(&path)
-                };
-
-                items.push(DesktopItem {
-                    name: display_name,
-                    path: path_str,
+                entries.push(ScanEntry {
+                    path_str: path.to_string_lossy().to_string(),
+                    display_name,
                     ext,
-                    is_dir,
-                    modified,
-                    icon_data,
+                    is_dir: path.is_dir(),
+                    modified: file_modified(&path),
                 });
             }
         }
     }
 
-    if cache_dirty {
-        if let Some(ref cache) = cache_guard {
-            save_disk_cache_async(state.cache_file.clone(), (**cache).clone());
+    // Phase 2: 短锁内完成缓存快照查询，避免图标提取期间长时间持锁
+    let mut icons: Vec<Option<String>> = Vec::with_capacity(entries.len());
+    let mut to_extract: Vec<usize> = Vec::new();
+    if let Ok(mut cache) = state.icon_cache.lock() {
+        for (i, e) in entries.iter().enumerate() {
+            let mut hit = None;
+            if e.modified > 0 {
+                if let Some(cached) = cache.get(&e.path_str) {
+                    if cached.modified == e.modified {
+                        hit = Some(cached.data.clone());
+                    } else {
+                        cache.remove(&e.path_str);
+                    }
+                }
+            }
+            if hit.is_some() {
+                icons.push(hit);
+            } else {
+                icons.push(None);
+                to_extract.push(i);
+            }
+        }
+    } else {
+        icons.resize(entries.len(), None);
+        to_extract.extend(0..entries.len());
+    }
+
+    // Phase 3: 锁外提取缺失图标（慢操作）
+    let mut newly_extracted: Vec<(usize, String)> = Vec::new();
+    for &i in &to_extract {
+        let path = PathBuf::from(&entries[i].path_str);
+        if let Some(data) = extract_native_icon(&path) {
+            newly_extracted.push((i, data));
         }
     }
 
-    items
-}
+    // Phase 4: 短锁写回缓存 + 异步落盘
+    if !newly_extracted.is_empty() {
+        if let Ok(mut cache) = state.icon_cache.lock() {
+            for (i, data) in &newly_extracted {
+                icons[*i] = Some(data.clone());
+                cache.insert(
+                    entries[*i].path_str.clone(),
+                    IconCacheEntry {
+                        data: data.clone(),
+                        touched: state.cache_seq.fetch_add(1, Ordering::Relaxed),
+                        modified: entries[*i].modified,
+                    },
+                );
+            }
+            save_disk_cache_async(state.cache_file.clone(), (*cache).clone());
+        }
+    }
 
-fn extract_and_store(
-    path: &Path,
-    path_str: &str,
-    modified: u64,
-    cache: &mut HashMap<String, IconCacheEntry>,
-    cache_dirty: &mut bool,
-    state: &State<AppState>,
-) -> Option<String> {
-    let extracted = extract_native_icon(path)?;
-    cache.insert(
-        path_str.to_string(),
-        IconCacheEntry {
-            data: extracted.clone(),
-            touched: state.cache_seq.fetch_add(1, Ordering::Relaxed),
-            modified,
-        },
-    );
-    *cache_dirty = true;
-    Some(extracted)
+    entries
+        .into_iter()
+        .zip(icons)
+        .map(|(e, icon_data)| {
+            DesktopItem {
+                name: e.display_name,
+                path: e.path_str,
+                ext: e.ext,
+                is_dir: e.is_dir,
+                modified: e.modified,
+                icon_data,
+            }
+        })
+        .collect()
 }
 
 #[tauri::command]

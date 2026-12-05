@@ -281,3 +281,25 @@ pub fn apply_virtual_screen_bounds(window: &WebviewWindow) {
         }
     }
 }
+
+/// 仅当虚拟屏幕度量发生变化（改分辨率 / 插拔显示器）时才重设窗口，避免无谓的位置写入
+pub fn ensure_window_matches_virtual_screen(
+    window: &WebviewWindow,
+    last_bounds: &mut (i32, i32, u32, u32),
+) {
+    unsafe {
+        let cur = (
+            GetSystemMetrics(SM_XVIRTUALSCREEN),
+            GetSystemMetrics(SM_YVIRTUALSCREEN),
+            GetSystemMetrics(SM_CXVIRTUALSCREEN).max(0) as u32,
+            GetSystemMetrics(SM_CYVIRTUALSCREEN).max(0) as u32,
+        );
+        if cur.2 == 0 || cur.3 == 0 {
+            return;
+        }
+        if *last_bounds != cur {
+            *last_bounds = cur;
+            apply_virtual_screen_bounds(window);
+        }
+    }
+}

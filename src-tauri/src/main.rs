@@ -5,15 +5,17 @@ mod commands;
 mod desktop;
 mod icons;
 mod models;
+mod mouse_hook;
 mod organizer;
 
 use crate::desktop::{
-    apply_virtual_screen_bounds, configure_desktop_layer, is_desktop_surface_point,
-    persist_icons_hidden_flag, recover_if_dirty_shutdown, run_watchdog_if_requested,
-    set_native_desktop_icons_visible, set_window_peek_mode,
+    apply_virtual_screen_bounds, configure_desktop_layer, persist_icons_hidden_flag,
+    recover_if_dirty_shutdown, run_watchdog_if_requested, set_native_desktop_icons_visible,
+    set_window_peek_mode,
 };
 use crate::icons::{get_cache_file_path, load_disk_cache};
 use crate::models::{AppState, HitRect};
+use crate::mouse_hook::spawn_mouse_layer;
 use crate::clipboard_watch::spawn_clipboard_listener;
 use crate::organizer::spawn_auto_organizer;
 use notify::{RecommendedWatcher, Watcher};
@@ -24,17 +26,13 @@ use std::thread;
 use std::time::{Duration, Instant};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{Emitter, Manager, PhysicalPosition, RunEvent};
+use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 use windows::core::w;
-use windows::Win32::Foundation::{BOOL, CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HWND, POINT};
+use windows::Win32::Foundation::{BOOL, CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HWND};
 use windows::Win32::System::Console::SetConsoleCtrlHandler;
 use windows::Win32::System::Threading::CreateMutexW;
-use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, RegisterHotKey, UnregisterHotKey, VK_RBUTTON, MOD_ALT, MOD_NOREPEAT,
-};
-use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, PeekMessageW, MSG, PM_REMOVE, WM_HOTKEY,
-};
+use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_NOREPEAT};
+use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY};
 
 unsafe extern "system" fn console_ctrl_handler(_ctrl_type: u32) -> BOOL {
     persist_icons_hidden_flag(false);
@@ -83,6 +81,7 @@ fn main() {
     let cache_file = get_cache_file_path();
     let initial_cache = load_disk_cache(&cache_file);
     let hidden_for_auto = Arc::new(AtomicBool::new(false));
+    let auto_enabled = Arc::new(AtomicBool::new(true));
 
     let app = tauri::Builder::default()
         .manage(AppState {
@@ -95,6 +94,7 @@ fn main() {
             watcher: Mutex::new(None),
             watched_paths: Mutex::new(Vec::new()),
             desktop_icons_hidden: Arc::clone(&hidden_for_auto),
+            auto_organize: Arc::clone(&auto_enabled),
         })
         .setup(move |app| {
             let window = app.get_webview_window("main").unwrap();
@@ -138,6 +138,7 @@ fn main() {
                 app.handle().clone(),
                 Arc::clone(&hidden_for_auto),
                 peeking_for_auto,
+                Arc::clone(&auto_enabled),
             );
             spawn_clipboard_listener(app.handle().clone());
 
@@ -145,41 +146,63 @@ fn main() {
             let win_hk = window.clone();
             let peek_hk = Arc::clone(&peeking_for_thread);
             thread::spawn(move || unsafe {
-                let _ = RegisterHotKey(HWND::default(), 1, MOD_ALT | MOD_NOREPEAT, 0x20);
-                let _ = RegisterHotKey(HWND::default(), 2, MOD_ALT | MOD_NOREPEAT, 0x46);
-                let _ = RegisterHotKey(HWND::default(), 3, MOD_ALT | MOD_NOREPEAT, 0x48);
+                let r_peek = RegisterHotKey(HWND::default(), 1, MOD_ALT | MOD_NOREPEAT, 0x20).is_ok();
+                let r_search = RegisterHotKey(HWND::default(), 2, MOD_ALT | MOD_NOREPEAT, 0x46).is_ok();
+                let r_boxes = RegisterHotKey(HWND::default(), 3, MOD_ALT | MOD_NOREPEAT, 0x48).is_ok();
+                let _ = app_handle_hk.emit(
+                    "hotkeys-status",
+                    json!({ "peek": r_peek, "search": r_search, "boxes": r_boxes }),
+                );
 
+                // 阻塞式消息循环：无按键时线程完全沉睡，替代 20ms PeekMessage 轮询
                 let mut msg = MSG::default();
-                loop {
-                    while PeekMessageW(&mut msg, HWND::default(), 0, 0, PM_REMOVE).as_bool() {
-                        if msg.message == WM_HOTKEY {
-                            match msg.wParam.0 {
-                                1 => {
-                                    let next = !peek_hk.load(Ordering::SeqCst);
-                                    peek_hk.store(next, Ordering::SeqCst);
-                                    if let Ok(raw) = win_hk.hwnd() {
-                                        set_window_peek_mode(HWND(raw.0), next);
-                                    }
-                                    let _ = app_handle_hk.emit("peek-state", next);
+                while GetMessageW(&mut msg, HWND::default(), 0, 0).as_bool() {
+                    if msg.message == WM_HOTKEY {
+                        match msg.wParam.0 {
+                            1 => {
+                                let next = !peek_hk.load(Ordering::SeqCst);
+                                peek_hk.store(next, Ordering::SeqCst);
+                                if let Ok(raw) = win_hk.hwnd() {
+                                    set_window_peek_mode(HWND(raw.0), next);
                                 }
-                                2 => {
-                                    peek_hk.store(true, Ordering::SeqCst);
-                                    if let Ok(raw) = win_hk.hwnd() {
-                                        set_window_peek_mode(HWND(raw.0), true);
-                                    }
-                                    let _ = app_handle_hk.emit("global-search", ());
-                                }
-                                3 => {
-                                    let _ = app_handle_hk.emit("tray-action", "toggle_boxes");
-                                }
-                                _ => {}
+                                let _ = app_handle_hk.emit("peek-state", next);
                             }
+                            2 => {
+                                peek_hk.store(true, Ordering::SeqCst);
+                                if let Ok(raw) = win_hk.hwnd() {
+                                    set_window_peek_mode(HWND(raw.0), true);
+                                }
+                                let _ = app_handle_hk.emit("global-search", ());
+                            }
+                            3 => {
+                                let _ = app_handle_hk.emit("tray-action", "toggle_boxes");
+                            }
+                            _ => {}
                         }
                     }
-                    thread::sleep(Duration::from_millis(20));
                 }
             });
 
+            // 事件驱动的鼠标穿透 / 桌面空白右键检测（WH_MOUSE_LL 钩子）
+            spawn_mouse_layer(
+                app.handle().clone(),
+                window.clone(),
+                Arc::clone(&hit_rects_for_thread),
+                Arc::clone(&interacting_for_thread),
+            );
+
+            // 设置窗口：点关闭时隐藏而非销毁，二次打开秒开
+            if let Some(settings_win) = app.get_webview_window("settings") {
+                let sw_clone = settings_win.clone();
+                settings_win.on_window_event(move |event| {
+                    if let WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        let _ = sw_clone.hide();
+                    }
+                });
+            }
+
+            let m_settings = MenuItem::with_id(app, "open_settings", "⚙ 打开设置", true, None::<&str>)?;
             let m_peek = MenuItem::with_id(app, "peek_mode", "⚡ 顶层呼出 / 退回桌面 (Alt+Space)", true, None::<&str>)?;
             let m_toggle = MenuItem::with_id(app, "toggle_boxes", "👁️ 显示 / 隐藏盒子 (Alt+H)", true, None::<&str>)?;
             let m_arrange = MenuItem::with_id(app, "arrange_boxes", "📐 一键整齐排列", true, None::<&str>)?;
@@ -189,14 +212,21 @@ fn main() {
             let m_quit = MenuItem::with_id(app, "quit", "✕ 退出 DeskAura", true, None::<&str>)?;
             let tray_menu = Menu::with_items(
                 app,
-                &[&m_peek, &m_toggle, &m_arrange, &m_desk_icons, &m_new_file, &m_open_bundle, &m_quit],
+                &[&m_settings, &m_peek, &m_toggle, &m_arrange, &m_desk_icons, &m_new_file, &m_open_bundle, &m_quit],
             )?;
 
             let _tray = TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
-                .tooltip("DeskAura 桌面整理 (Alt+Space 随时呼出)")
+                .tooltip("DeskAura 桌面整理 (点击图标打开设置)")
                 .menu(&tray_menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
+                    "open_settings" => {
+                        if let Some(sw) = app.get_webview_window("settings") {
+                            let _ = sw.unminimize();
+                            let _ = sw.show();
+                            let _ = sw.set_focus();
+                        }
+                    }
                     "peek_mode" => {
                         let state = app.state::<AppState>();
                         let next = !state.is_peeking.load(Ordering::SeqCst);
@@ -247,77 +277,16 @@ fn main() {
                         ..
                     } = event
                     {
-                        let _ = tray.app_handle().emit("tray-action", "toggle_boxes");
+                        // 点击托盘图标打开设置窗口
+                        let handle = tray.app_handle();
+                        if let Some(sw) = handle.get_webview_window("settings") {
+                            let _ = sw.unminimize();
+                            let _ = sw.show();
+                            let _ = sw.set_focus();
+                        }
                     }
                 })
                 .build(app)?;
-
-            let win_clone = window.clone();
-            let app_handle_ctx = app.handle().clone();
-            thread::spawn(move || {
-                let mut last_ignore = win_clone.set_ignore_cursor_events(true).is_ok();
-                let mut right_down = false;
-
-                loop {
-                    thread::sleep(Duration::from_millis(24));
-
-                    let rbutton = unsafe { (GetAsyncKeyState(VK_RBUTTON.0 as i32) as u16 & 0x8000) != 0 };
-                    let right_pressed = rbutton && !right_down;
-                    right_down = rbutton;
-
-                    if interacting_for_thread.load(Ordering::SeqCst) {
-                        if last_ignore {
-                            if win_clone.set_ignore_cursor_events(false).is_ok() {
-                                last_ignore = false;
-                            }
-                        }
-                        continue;
-                    }
-
-                    let mut pt = POINT::default();
-                    if unsafe { GetCursorPos(&mut pt).is_err() } {
-                        continue;
-                    }
-
-                    let scale = win_clone.scale_factor().unwrap_or(1.0);
-                    let win_pos = win_clone
-                        .outer_position()
-                        .unwrap_or(PhysicalPosition::new(0, 0));
-                    let rel_x = (pt.x - win_pos.x) as f64 / scale;
-                    let rel_y = (pt.y - win_pos.y) as f64 / scale;
-
-                    let is_over_ui = if let Ok(rects) = hit_rects_for_thread.lock() {
-                        rects.iter().any(|r| {
-                            rel_x >= r.x
-                                && rel_x <= r.x + r.width
-                                && rel_y >= r.y
-                                && rel_y <= r.y + r.height
-                        })
-                    } else {
-                        false
-                    };
-
-                    if right_pressed && !is_over_ui {
-                        let own_hwnd = win_clone
-                            .hwnd()
-                            .map(|h| HWND(h.0))
-                            .unwrap_or_default();
-                        if is_desktop_surface_point(pt, own_hwnd) {
-                            let _ = app_handle_ctx.emit(
-                                "blank-context-menu",
-                                json!({ "x": rel_x, "y": rel_y }),
-                            );
-                        }
-                    }
-
-                    let should_ignore = !is_over_ui;
-                    if should_ignore != last_ignore {
-                        if win_clone.set_ignore_cursor_events(should_ignore).is_ok() {
-                            last_ignore = should_ignore;
-                        }
-                    }
-                }
-            });
 
             Ok(())
         })
@@ -348,6 +317,10 @@ fn main() {
             commands::set_clipboard_watch,
             commands::write_clipboard_text,
             commands::save_note_to_bundle,
+            commands::open_settings_window,
+            commands::set_auto_organize,
+            commands::get_auto_organize,
+            commands::get_app_version,
             commands::quit_app
         ])
         .build(tauri::generate_context!())
@@ -357,6 +330,7 @@ fn main() {
         if let RunEvent::Exit = event {
             persist_icons_hidden_flag(false);
             set_native_desktop_icons_visible(true);
+            mouse_hook::unhook_mouse_hook();
             unsafe {
                 let _ = UnregisterHotKey(HWND::default(), 1);
                 let _ = UnregisterHotKey(HWND::default(), 2);
