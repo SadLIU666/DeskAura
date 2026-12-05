@@ -24,10 +24,6 @@ jobs:
         with:
           workspaces: src-tauri
 
-      - name: Install WiX Toolset v3
-        shell: pwsh
-        run: choco install wixtoolset --version=3.14.1 -y --no-progress
-
       - name: Build and create release
         uses: tauri-apps/tauri-action@v0
         env:
