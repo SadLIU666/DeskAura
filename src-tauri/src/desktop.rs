@@ -222,7 +222,7 @@ pub fn show_native_desktop_context_menu(screen_x: i32, screen_y: i32) -> bool {
             LPARAM(packed as isize),
             SMTO_ABORTIFHUNG,
             1500,
-            Some(&mut result as *mut _ as *mut usize),
+            Some(&mut result as *mut _),
         );
         sent.0 != 0
     }

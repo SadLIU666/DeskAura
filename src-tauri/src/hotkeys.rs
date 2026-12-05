@@ -190,9 +190,9 @@ fn pretty_combo(combo: &str) -> String {
             "LEFT" => "Left".to_string(),
             "RIGHT" => "Right".to_string(),
             _ => {
-                if up.len() == 1 {
-                    up
-                } else if up.starts_with('F') && up[1..].parse::<u32>().is_ok() {
+                let is_single_char = up.len() == 1;
+                let is_function_key = up.starts_with('F') && up[1..].parse::<u32>().is_ok();
+                if is_single_char || is_function_key {
                     up
                 } else {
                     part.to_string()
@@ -264,16 +264,13 @@ fn apply_bindings(map: &HotkeyMap) -> ApplyResult {
         }
         let mut chosen: Option<String> = None;
         for cand in combo_candidates(&combo) {
-            match parse_combo(&cand) {
-                Some((mods, vk)) => {
-                    let ok =
-                        unsafe { RegisterHotKey(HWND::default(), id, HOT_KEY_MODIFIERS(mods), vk) };
-                    if ok.is_ok() {
-                        chosen = Some(cand);
-                        break;
-                    }
+            if let Some((mods, vk)) = parse_combo(&cand) {
+                let ok =
+                    unsafe { RegisterHotKey(HWND::default(), id, HOT_KEY_MODIFIERS(mods), vk) };
+                if ok.is_ok() {
+                    chosen = Some(cand);
+                    break;
                 }
-                None => {}
             }
         }
         match chosen {

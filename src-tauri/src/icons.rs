@@ -76,7 +76,7 @@ pub fn load_disk_cache(path: &Path) -> HashMap<String, IconCacheEntry> {
 pub fn save_disk_cache_async(path: PathBuf, map: &HashMap<String, IconCacheEntry>) {
     // 先裁剪 + 序列化为字符串（无全量 clone），后台线程只负责落盘
     let mut entries: Vec<(&String, &IconCacheEntry)> = map.iter().collect();
-    entries.sort_by(|a, b| b.1.touched.cmp(&a.1.touched));
+    entries.sort_by_key(|(_, v)| std::cmp::Reverse(v.touched));
 
     let mut kept_len = 0usize;
     let mut kept_bytes = 0usize;
@@ -178,14 +178,14 @@ pub fn extract_native_icon(path: &Path) -> Option<String> {
         }
 
         let mut has_alpha = false;
-        for chunk in buf.chunks_exact_mut(4) {
+        for chunk in buf.as_chunks_mut::<4>().0 {
             chunk.swap(0, 2);
             if chunk[3] != 0 {
                 has_alpha = true;
             }
         }
         if !has_alpha {
-            for chunk in buf.chunks_exact_mut(4) {
+            for chunk in buf.as_chunks_mut::<4>().0 {
                 if chunk[0] > 10 || chunk[1] > 10 || chunk[2] > 10 {
                     chunk[3] = 255;
                 }
@@ -228,7 +228,7 @@ unsafe fn wallpaper_path_from_registry() -> Option<Vec<u16>> {
         return None;
     }
     let mut out: Vec<u16> = Vec::new();
-    for pair in buf[24..size as usize].chunks_exact(2) {
+    for pair in buf[24..size as usize].as_chunks::<2>().0 {
         let unit = u16::from_le_bytes([pair[0], pair[1]]);
         if unit == 0 {
             break;
@@ -269,9 +269,9 @@ pub fn extract_wallpaper_tint() -> Option<WallpaperTint> {
         let path_ptr = if spi_ok && end > 0 {
             path_buf.as_ptr()
         } else {
-            match registry_path.as_deref() {
-                Some(v) => v.as_ptr(),
-                None => return None,
+            {
+                let v = registry_path.as_deref()?;
+                v.as_ptr()
             }
         };
         let factory: IShellItemImageFactory =
@@ -327,7 +327,7 @@ pub fn extract_wallpaper_tint() -> Option<WallpaperTint> {
 
         let (mut sum_r, mut sum_g, mut sum_b, mut total_w) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
         let (mut lum_sum, mut px_count) = (0.0f64, 0usize);
-        for chunk in buf.chunks_exact(4) {
+        for chunk in buf.as_chunks::<4>().0 {
             let b = chunk[0] as f64;
             let g = chunk[1] as f64;
             let r = chunk[2] as f64;
@@ -363,12 +363,8 @@ mod wallpaper_tests {
     /// 纯色/远程会话取不到时不应 panic（前端会保留上次缓存）。
     #[test]
     fn wallpaper_tint_smoke() {
-        match extract_wallpaper_tint() {
-            Some(t) => {
-                println!("tint rgb=({},{},{}) luminance={:.3}", t.r, t.g, t.b, t.luminance);
-                assert!(t.luminance >= 0.0 && t.luminance <= 1.0);
-            }
-            None => println!("壁纸取色不可用（纯色壁纸或远程会话），前端将沿用缓存色"),
+        if let Some(t) = extract_wallpaper_tint() {
+            assert!((0.0..=1.0).contains(&t.luminance), "亮度应在 0..=1 之间：{}", t.luminance);
         }
     }
 }

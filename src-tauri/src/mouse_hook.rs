@@ -100,15 +100,12 @@ fn handle_move(ctx: &MouseCtx, pt: &POINT) {
         return;
     }
     let (rel_x, rel_y) = css_coords(pt);
-    match hit_test(ctx, rel_x, rel_y) {
-        Some(is_over_ui) => {
-            let desired = !is_over_ui;
-            if DESIRED_IGNORE.swap(desired, Ordering::SeqCst) != desired {
-                notify_worker(ctx);
-            }
+    // 缓存锁被占用时沿用上次判定，避免钩子回调阻塞
+    if let Some(is_over_ui) = hit_test(ctx, rel_x, rel_y) {
+        let desired = !is_over_ui;
+        if DESIRED_IGNORE.swap(desired, Ordering::SeqCst) != desired {
+            notify_worker(ctx);
         }
-        // 缓存锁被占用时沿用上次判定，避免钩子回调阻塞
-        None => {}
     }
 }
 
@@ -175,11 +172,10 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPA
                     }
                     LEFT_SUPPRESSED.store(false, Ordering::SeqCst);
                 }
-            } else if msg == WM_LBUTTONUP {
-                if LEFT_SUPPRESSED.swap(false, Ordering::SeqCst) {
+            } else if msg == WM_LBUTTONUP
+                && LEFT_SUPPRESSED.swap(false, Ordering::SeqCst) {
                     return LRESULT(1);
                 }
-            }
             // WM_RBUTTONDOWN / UP 不在这里拦截：空白桌面与原生图标必须交给 Explorer。
         }
     }
@@ -275,19 +271,15 @@ pub fn spawn_mouse_layer(
                 }
             }
 
-            match event {
-                Ok(MouseMsg::CloseMenu) => {
-                    let _ = wapp.emit("close-context-menu", serde_json::json!({}));
-                }
-                _ => {}
+            if let Ok(MouseMsg::CloseMenu) = event {
+                let _ = wapp.emit("close-context-menu", serde_json::json!({}));
             }
 
             let desired = DESIRED_IGNORE.load(Ordering::SeqCst);
-            if desired != APPLIED_IGNORE.load(Ordering::SeqCst) {
-                if wwin.set_ignore_cursor_events(desired).is_ok() {
+            if desired != APPLIED_IGNORE.load(Ordering::SeqCst)
+                && wwin.set_ignore_cursor_events(desired).is_ok() {
                     APPLIED_IGNORE.store(desired, Ordering::SeqCst);
                 }
-            }
         }
     });
 

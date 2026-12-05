@@ -35,3 +35,9 @@ features = [
     "Win32_UI_Shell_Common",
     "Win32_Graphics_Gdi",
 ]
+
+[profile.release]
+lto = true
+opt-level = "s"
+strip = true
+codegen-units = 1

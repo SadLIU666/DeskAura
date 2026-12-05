@@ -126,7 +126,6 @@ pub fn write_file_drop(paths: &[String], cut: bool) -> Result<usize, String> {
         }
         if !ok_effect {
             // 退化为普通复制，仍然可用，不向用户报错
-            eprintln!("DeskAura: Preferred DropEffect 写入失败");
         }
     }
     Ok(paths.len())
@@ -542,6 +541,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "需要真实桌面环境（系统剪贴板 / Shell 属性对话框），本地手动验证"]
     fn file_drop_roundtrip() {
         let backup = current_text();
         let paths = vec![
@@ -588,6 +588,7 @@ mod tests {
     /// 背景：ShellExecuteW("properties") 在本机返回 31(SE_ERR_NOASSOC)，
     /// 表现为右键点「属性」完全没反应，所以必须有测试守着。
     #[test]
+    #[ignore = "需要真实桌面环境（系统剪贴板 / Shell 属性对话框），本地手动验证"]
     fn properties_dialog_opens() {
         use windows::Win32::Foundation::WPARAM;
         use windows::Win32::System::Threading::GetCurrentProcessId;
@@ -652,7 +653,6 @@ mod tests {
             }
 
             let (hwnd, title) = found.unwrap_or_else(|| panic!("{}：属性对话框没有出现", label));
-            println!("{} 属性对话框已弹出：{}", label, title);
             assert!(
                 title.contains("属性") || title.to_lowercase().contains("properties"),
                 "{} 对话框标题不符合预期：{}",

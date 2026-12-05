@@ -132,10 +132,7 @@ pub fn spawn_auto_organizer(
             // 任何文件系统事件（含错误路径变化）都唤醒扫描
             let _ = event_tx.send(());
         });
-        let mut watcher = match watcher_result {
-            Ok(w) => Some(w),
-            Err(_) => None,
-        };
+        let mut watcher = watcher_result.ok();
         if let Some(ref mut w) = watcher {
             for dir in desktop_scan_paths() {
                 let _ = w.watch(&dir, notify::RecursiveMode::NonRecursive);
