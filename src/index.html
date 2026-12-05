@@ -418,34 +418,72 @@
   /* ================= 模态弹窗 ================= */
   #modal-overlay { position: fixed; inset: 0; background: rgba(8, 10, 16, 0.46); display: flex; align-items: center; justify-content: center; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity 0.14s ease, visibility 0.14s ease; z-index: 2000; }
   #modal-overlay.open { opacity: 1; visibility: visible; pointer-events: auto; }
+  /* 改外观时（编辑已有盒子）：遮罩完全透明 + 面板居中。
+     旧版遮罩是 46% 黑幕，桌面上的实时预览被整体压暗，保存后幕布一撤就「变亮」，
+     看起来就是「预览和保存后不一样」；后来又改成靠屏幕左/右缘停靠（只留 18px），
+     面板像被挤到角落里。现在一律居中、四周留 24px，高度不超过视口，内部滚动。 */
+  #modal-overlay.preview-mode { background: transparent; justify-content: center; padding: 24px; align-items: center; }
+  #modal-overlay.preview-mode .diy-modal { max-height: calc(100vh - 48px); }
+  .fence-box.diy-editing { outline: 2px dashed rgba(56, 189, 248, 0.8); outline-offset: 3px; }
   .diy-modal {
-    width: 430px;
+    --diy-pad-x: 22px;
+    --diy-pad-y: 18px;
+    width: 580px;
+    max-width: calc(100vw - 64px);
     background: linear-gradient(180deg, rgba(34, 36, 48, 0.97) 0%, rgba(20, 22, 30, 0.98) 100%);
     border: 1px solid rgba(255, 255, 255, 0.24);
-    border-radius: 20px; padding: 20px;
+    border-radius: 22px; padding: var(--diy-pad-y) var(--diy-pad-x);
     box-shadow: 0 26px 64px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.35);
-    display: flex; flex-direction: column; gap: 11px;
+    display: flex; flex-direction: column; gap: 12px;
     transform: translate3d(0, 8px, 0) scale(0.96);
     transition: transform 0.2s var(--spring);
     will-change: transform; max-height: 92vh; overflow-y: auto;
   }
   #modal-overlay.open .diy-modal { transform: translate3d(0, 0, 0) scale(1); }
   .diy-modal h3 { font-size: 15px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+  /* ---- DIY 面板：两列分组布局（原来一列 10 多项，纵向拉得很长还不齐） ---- */
+  .diy-head { display: flex; flex-direction: column; gap: 3px; }
+  .diy-sub { font-size: 11px; color: var(--text-sub); opacity: 0.8; }
+  .diy-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+  @media (max-width: 720px) { .diy-cols { grid-template-columns: minmax(0, 1fr); } }
+  .diy-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .diy-card {
+    display: flex; flex-direction: column; gap: 9px;
+    padding: 11px 12px; border-radius: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.012));
+  }
+  .diy-card-title { font-size: 11px; font-weight: 600; letter-spacing: 0.4px; color: rgba(255, 255, 255, 0.66); text-transform: none; }
+  .diy-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 12px; }
+  .diy-field { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--text-sub); min-width: 0; }
+  .diy-field-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .diy-field-top > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .diy-field-top > span:last-child { flex: none; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, 0.82); }
+  .diy-field input[type="range"] { width: 100%; margin: 0; }
   .form-row { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--text-sub); }
   .form-row-inline { display: flex; align-items: center; justify-content: space-between; font-size: 12px; }
   .diy-input { background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 10px; padding: 7px 10px; color: #fff; font-size: 13px; outline: none; transition: border-color 0.15s; user-select: text; }
   .diy-input:focus { border-color: var(--accent); }
   .color-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .color-swatches { display: flex; gap: 7px; flex-wrap: wrap; }
-  .swatch { width: 24px; height: 24px; border-radius: 50%; cursor: pointer; border: 2px solid rgba(255, 255, 255, 0.22); transition: transform 0.16s var(--spring); }
+  .color-swatches { display: flex; gap: 6px; flex-wrap: wrap; }
+  .swatch { width: 20px; height: 20px; border-radius: 50%; cursor: pointer; border: 2px solid rgba(255, 255, 255, 0.22); transition: transform 0.16s var(--spring); }
   .swatch.active { border-color: #38bdf8; transform: scale(1.18); }
-  #diy-custom-color { width: 26px; height: 26px; padding: 0; border: none; border-radius: 50%; background: transparent; cursor: pointer; }
+  #diy-custom-color { width: 22px; height: 22px; padding: 0; border: none; border-radius: 50%; background: transparent; cursor: pointer; }
   #diy-custom-color::-webkit-color-swatch-wrapper { padding: 0; }
   #diy-custom-color::-webkit-color-swatch { border: 2px solid rgba(255, 255, 255, 0.35); border-radius: 50%; }
   .seg-group { display: flex; gap: 6px; }
   .seg-btn { flex: 1; padding: 6px; border-radius: 9px; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.06); color: #fff; font-size: 12px; cursor: pointer; transition: all 0.16s ease; }
   .seg-btn.active { background: rgba(56, 189, 248, 0.28); border-color: var(--accent); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25); }
   .modal-footer { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: 4px; }
+  /* 面板可能比视口高：把按钮行钉在底部，保存 / 取消永远不用滚到底去找 */
+  .diy-modal > .modal-footer {
+    position: sticky; bottom: calc(-1 * var(--diy-pad-y, 20px)); z-index: 2;
+    margin: 4px calc(-1 * var(--diy-pad-x, 20px)) calc(-1 * var(--diy-pad-y, 20px));
+    padding: 10px var(--diy-pad-x, 20px) 14px;
+    background: linear-gradient(180deg, rgba(22, 24, 32, 0.70), rgba(18, 20, 28, 0.98) 44%);
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    backdrop-filter: blur(8px);
+  }
   .btn-solid { padding: 7px 13px; border-radius: 10px; border: none; font-size: 12px; font-weight: 600; cursor: pointer; transition: transform 0.15s var(--spring), filter 0.15s; }
   .btn-solid:hover { filter: brightness(1.08); }
   .btn-solid:active { transform: scale(0.95); }
@@ -484,12 +522,29 @@
   .ctx-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ctx-hint { flex: none; font-size: 10px; letter-spacing: 0.3px; color: rgba(255, 255, 255, 0.42); }
   .ctx-sep { height: 1px; background: rgba(255, 255, 255, 0.1); margin: 3px 6px; }
-  /* DIY 实时预览卡片：滑杆拖动时同步反映底色 / 不透明度 / 圆角 / 名称 */
-  .diy-preview-box { margin-top:8px; padding:12px 14px; border:1px solid rgba(255,255,255,0.14); box-shadow: inset 0 1px 0 rgba(255,255,255,0.14), 0 10px 26px rgba(0,0,0,0.32); min-height:84px; transition: background 0.12s ease, border-radius 0.12s ease; }
-  .diy-preview-box .pv-head { display:flex; align-items:center; gap:8px; font-size:12px; font-weight:600; letter-spacing:0.2px; }
-  .diy-preview-box .pv-icons { display:flex; gap:14px; margin-top:12px; }
-  .diy-preview-box .pv-ico { width:28px; height:28px; border-radius:8px; background:rgba(255,255,255,0.12); display:flex; align-items:center; justify-content:center; font-size:15px; }
-  .diy-preview-box.no-labels .pv-icons { opacity:0.42; }
+  /* DIY 实时预览：卡片本身就是「迷你真实盒子」，直接复用 .fence-box 的玻璃层
+     （底色 / 壁纸主色 / 晶边 / 追光高光 / 磨砂噪点），图标尺寸、间距、列数、
+     圆角也全部走真实盒子的同一套公式 —— 预览什么样，保存后就是什么样。
+     旧版是一块平面色块 + 固定 28px 图标 + 固定 14px 间距，怎么调都不跟着变。 */
+  .diy-preview-stage {
+    margin-top: 8px; padding: 10px; border-radius: 16px;
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    background:
+      radial-gradient(130% 130% at 18% 0%, rgba(var(--wallpaper-tint), 0.6), rgba(11, 15, 24, 0.96) 64%),
+      linear-gradient(160deg, rgba(56, 189, 248, 0.10), rgba(0, 0, 0, 0));
+  }
+  .diy-preview-box.fence-box {
+    position: relative; left: auto; top: auto;
+    width: 100%; height: auto; max-height: 240px; margin: 0;
+    resize: none; pointer-events: none; z-index: 1;
+    transform: none !important; scale: 1;
+    transition: background 0.12s ease, border-radius 0.12s ease;
+  }
+  .diy-preview-box .fence-header { cursor: default; pointer-events: none; }
+  .diy-preview-box .fence-body { padding: 6px 10px 10px; overflow: hidden; flex: 0 0 auto; }
+  .diy-preview-box .icon-card { pointer-events: none; }
+  .diy-preview-box .icon-name { font-size: 10px; -webkit-line-clamp: 1; }
+  .diy-preview-box .icon-glyph { border-radius: 9px; }
   .diy-hint { font-size:11px; color:var(--text-sub); opacity:0.75; }
 
   /* =========================================================================
@@ -791,80 +846,100 @@
 
   <div id="modal-overlay">
     <div class="diy-modal" id="diy-modal">
-      <h3 id="modal-title">🎨 自定义分类盒子</h3>
-      <div class="form-row">
-        <div class="form-row-inline"><span>实时预览</span><span class="diy-hint">下面的每一项都会即时生效，取消可还原</span></div>
-        <div class="diy-preview-box" id="diy-preview-box">
-          <div class="pv-head"><span class="pv-icon">📦</span><span class="pv-title">自定义盒子</span></div>
-          <div class="pv-icons"><span class="pv-ico">🖼️</span><span class="pv-ico">📄</span><span class="pv-ico">📁</span></div>
-        </div>
+      <div class="diy-head">
+        <h3 id="modal-title">🎨 自定义分类盒子</h3>
+        <span class="diy-sub">拖动滑块即时预览 · 点「保存」或空白处应用 · 点「取消」还原</span>
       </div>
-      <div class="form-row">
-        <label>盒子名称与图标</label>
-        <div style="display:flex; gap:8px;">
-          <input class="diy-input" id="diy-icon" style="width:52px; text-align:center;" maxlength="2" value="📦" />
-          <input class="diy-input" id="diy-name" style="flex:1;" placeholder="例如：设计工具 / 发票合同" />
-        </div>
-      </div>
-      <div class="form-row" id="portal-row">
-        <label>分类规则（支持后缀或关键词通配符，如: pdf, *发票*, 截图*）或映射磁盘文件夹</label>
-        <div style="display:flex; gap:8px;">
-          <input class="diy-input" id="diy-exts" style="flex:1;" placeholder="如: pdf,docx,*发票*,截图* (留空为手动)" />
-          <button class="btn-solid btn-cancel" id="btn-pick-portal" type="button">📂 映射文件夹</button>
-        </div>
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-          <div id="portal-path-label" style="font-size:11px; color:#38bdf8; display:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></div>
-          <button class="btn-mini" id="btn-clear-portal" type="button" style="display:none;">解除映射</button>
-        </div>
-      </div>
-      <div class="form-row">
-        <div class="form-row-inline">
-          <label>玻璃底色（默认高级深灰，支持任意自定义）</label>
-          <button class="btn-mini" id="btn-reset-color" type="button">恢复默认深灰</button>
-        </div>
-        <div class="color-row">
-          <div class="color-swatches" id="diy-swatches"></div>
-          <input type="color" id="diy-custom-color" value="#181820" title="自由调色盘" />
-        </div>
-      </div>
-      <div class="form-row">
-        <div class="form-row-inline"><span>背景不透明度</span><span id="val-opacity">50%</span></div>
-        <input type="range" id="diy-opacity" min="10" max="90" value="50" />
-      </div>
-      <div class="form-row">
-        <div class="form-row-inline"><span>边框圆角</span><span id="val-radius">18px</span></div>
-        <input type="range" id="diy-radius" min="0" max="28" value="18" />
-      </div>
-      <div class="form-row" id="diy-files-only-wrap">
-        <div class="form-row" style="margin-bottom:6px;">
-          <div class="form-row-inline"><span>图标尺寸</span><span id="val-iconsize">44px</span></div>
-          <input type="range" id="diy-iconsize" min="24" max="80" step="2" value="44" />
-        </div>
-        <div class="form-row" style="margin-bottom:6px;">
-          <label>网格排列密度</label>
-          <div class="seg-group" id="diy-density">
-            <button class="seg-btn" data-density="compact">紧凑</button>
-            <button class="seg-btn active" data-density="normal">舒适</button>
-            <button class="seg-btn" data-density="spacious">宽松</button>
+
+      <div class="diy-preview-stage">
+        <div class="diy-preview-box fence-box" id="diy-preview-box">
+          <div class="fence-header">
+            <div class="fence-title">
+              <span class="tint-dot" id="pv-dot"></span>
+              <span class="fence-emoji pv-icon" id="pv-icon">📦</span>
+              <span class="fence-title-text pv-title" id="pv-title">自定义盒子</span>
+              <span class="fence-badge fence-badge-inline" id="pv-count">6</span>
+            </div>
           </div>
-        </div>
-        <div class="form-row" style="margin-bottom:6px;">
-          <div class="form-row-inline"><span>图标左右间距（列间距）</span><span id="val-gapx">63px</span></div>
-          <input type="range" id="diy-gapx" min="0" max="96" step="1" value="63" />
-        </div>
-        <div class="form-row" style="margin-bottom:6px;">
-          <div class="form-row-inline"><span>图标上下间距（行间距）</span><span id="val-gapy">19px</span></div>
-          <input type="range" id="diy-gapy" min="0" max="110" step="1" value="19" />
-        </div>
-        <div class="form-row-inline">
-          <span>极简模式（隐藏图标下方文字）</span>
-          <input type="checkbox" id="diy-hidelabels" />
+          <div class="fence-body" id="pv-body"></div>
         </div>
       </div>
-      <div class="form-row-inline">
-        <span>贴边 Dock 自动隐藏（拖至屏幕左右边缘自动收起）</span>
-        <input type="checkbox" id="diy-edgedock" />
+
+      <div class="diy-cols">
+        <div class="diy-col">
+          <section class="diy-card">
+            <div class="diy-card-title">名称与图标</div>
+            <div style="display:flex; gap:8px;">
+              <input class="diy-input" id="diy-icon" style="width:52px; text-align:center;" maxlength="2" value="📦" />
+              <input class="diy-input" id="diy-name" style="flex:1; min-width:0;" placeholder="例如：设计工具 / 发票合同" />
+            </div>
+          </section>
+
+          <section class="diy-card" id="portal-row">
+            <div class="diy-card-title">分类规则 / 映射文件夹</div>
+            <input class="diy-input" id="diy-exts" placeholder="如 pdf, docx, *发票*, 截图*" />
+            <div style="display:flex; gap:6px; align-items:center;">
+              <button class="btn-solid btn-cancel" id="btn-pick-portal" type="button" style="flex:1;">📂 映射文件夹</button>
+              <button class="btn-mini" id="btn-clear-portal" type="button" style="display:none;">解除映射</button>
+            </div>
+            <div id="portal-path-label" style="font-size:11px; color:#38bdf8; display:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></div>
+            <div class="diy-hint">支持后缀与通配符，留空则手动归类</div>
+          </section>
+
+          <section class="diy-card">
+            <div class="diy-card-title">形态与行为</div>
+            <div class="diy-pair">
+              <div class="diy-field">
+                <div class="diy-field-top"><span>不透明度</span><span id="val-opacity">50%</span></div>
+                <input type="range" id="diy-opacity" min="10" max="90" value="50" />
+              </div>
+              <div class="diy-field">
+                <div class="diy-field-top"><span>圆角</span><span id="val-radius">18px</span></div>
+                <input type="range" id="diy-radius" min="0" max="28" value="18" />
+              </div>
+            </div>
+            <div class="form-row-inline"><span>贴边 Dock 自动隐藏</span><input type="checkbox" id="diy-edgedock" /></div>
+          </section>
+        </div>
+
+        <div class="diy-col">
+          <section class="diy-card">
+            <div class="diy-card-title">玻璃底色</div>
+            <div class="color-row">
+              <div class="color-swatches" id="diy-swatches"></div>
+              <input type="color" id="diy-custom-color" value="#181820" title="自由调色盘" />
+            </div>
+            <div style="display:flex; justify-content:flex-end;">
+              <button class="btn-mini" id="btn-reset-color" type="button">恢复默认深灰</button>
+            </div>
+          </section>
+
+          <section class="diy-card" id="diy-files-only-wrap">
+            <div class="diy-card-title">图标与排列</div>
+            <div class="diy-field">
+              <div class="diy-field-top"><span>图标尺寸</span><span id="val-iconsize">44px</span></div>
+              <input type="range" id="diy-iconsize" min="24" max="80" step="2" value="44" />
+            </div>
+            <div class="diy-pair">
+              <div class="diy-field">
+                <div class="diy-field-top"><span>列间距</span><span id="val-gapx">63px</span></div>
+                <input type="range" id="diy-gapx" min="0" max="96" step="1" value="63" />
+              </div>
+              <div class="diy-field">
+                <div class="diy-field-top"><span>行间距</span><span id="val-gapy">19px</span></div>
+                <input type="range" id="diy-gapy" min="0" max="110" step="1" value="19" />
+              </div>
+            </div>
+            <div class="seg-group" id="diy-density">
+              <button class="seg-btn" data-density="compact">紧凑</button>
+              <button class="seg-btn active" data-density="normal">舒适</button>
+              <button class="seg-btn" data-density="spacious">宽松</button>
+            </div>
+            <div class="form-row-inline"><span>极简模式（隐藏图标下方文字）</span><input type="checkbox" id="diy-hidelabels" /></div>
+          </section>
+        </div>
       </div>
+
       <div class="modal-footer">
         <div style="display:flex; gap:6px;">
           <button class="btn-solid btn-del" id="btn-diy-delete" type="button">删除</button>
@@ -944,6 +1019,27 @@
       <div class="modal-footer" style="justify-content:flex-end;">
         <button class="btn-solid btn-cancel" id="btn-rename-cancel" type="button">取消</button>
         <button class="btn-solid btn-save" id="btn-rename-confirm" type="button">确定</button>
+      </div>
+    </div>
+
+    <div class="diy-modal" id="box-rename-modal" style="display:none; width:380px;">
+      <h3>✏️ 重命名格子</h3>
+      <div class="form-row">
+        <label>格子名称</label>
+        <input class="diy-input" id="box-rename-input" maxlength="40" placeholder="输入新的格子名称..." />
+      </div>
+      <div class="form-row">
+        <label>图标（留空则保持原图标）</label>
+        <input class="diy-input" id="box-rename-icon" maxlength="8" placeholder="例如 📁 / 🧩 / ⚡" />
+      </div>
+      <div class="form-row-inline" id="box-rename-disk-row" style="display:none; gap:10px;">
+        <span id="box-rename-disk-label">同时重命名磁盘上的文件夹</span>
+        <input type="checkbox" id="box-rename-disk" />
+      </div>
+      <div class="diy-hint" id="box-rename-hint">只修改桌面上显示的名称，不会动到磁盘上的文件。</div>
+      <div class="modal-footer" style="justify-content:flex-end;">
+        <button class="btn-solid btn-cancel" id="btn-box-rename-cancel" type="button">取消</button>
+        <button class="btn-solid btn-save" id="btn-box-rename-confirm" type="button">确定</button>
       </div>
     </div>
   </div>
@@ -1074,6 +1170,8 @@
   let desktopItems = [];
   let portalCache = {};
   let portalNavStack = {};
+  // 最近一次交互过的格子：没有选中文件时按 F2 就重命名它，和资源管理器习惯一致
+  let lastActiveBoxId = null;
   let selectedPaths = new Set();
   let lastSelectedAnchor = { boxId: null, path: null };
 
@@ -1334,29 +1432,91 @@
     return { x: pos.x, y: pos.y, collidedIds };
   }
 
-  // 缩放尺寸时限制最大宽高，防止拉大盒子覆盖相邻盒子
+  // 缩放尺寸时限制最大宽高，防止拉大盒子覆盖相邻盒子。
+  // 关键约束：CSS resize 以左上角为锚点，尺寸只会往「右 / 下」增长，
+  // 所以只需处理右侧与下方的邻居；但右下斜角邻居会让宽高互相影响，
+  // 因此要迭代收敛，最后再做一次重叠兜底（旧版 else-if 只限一个轴 → 必然漏判）。
   function clampBoxSizeAgainstNeighbors(box, candW, candH) {
-    // 无论开没开防重叠，宽度都不允许超过视口，否则贴边后会整块跑出屏幕
-    const maxW = Math.max(180, window.innerWidth - 32);
-    const maxH = Math.max(120, window.innerHeight - 32);
+    const MIN_W = 180, MIN_H = 120;
+    // 无论开没开防重叠，尺寸都不允许超过视口，否则贴边后会整块跑出屏幕
+    const maxW = Math.max(MIN_W, window.innerWidth - 32);
+    const maxH = Math.max(MIN_H, window.innerHeight - 32);
+    // 也不能宽到把右下角的缩放柄推出屏幕（推出去就再也拉不回来了）
+    const availW = Math.max(MIN_W, window.innerWidth - Math.max(0, Math.round(box.x)) - 8);
+    const viewportW = Math.max(MIN_W, Math.min(candW, maxW, availW));
+    const viewportH = Math.max(MIN_H, Math.min(candH, maxH));
     if (!boxCollisionEnabled || box.edgeDock) {
-      return { w: Math.min(candW, maxW), h: Math.min(candH, maxH) };
+      return { w: Math.round(viewportW), h: Math.round(viewportH) };
     }
-    let w = Math.min(candW, maxW), h = Math.min(candH, maxH);
+    // 以「上一次的合法尺寸」为基准：缩小永远安全，只有超过基准的增量才可能压到别人
+    const baseW = Math.max(MIN_W, Math.round(box.w || 340));
+    const baseH = Math.max(MIN_H, Math.round(box.h || 300));
+    let w = viewportW, h = viewportH;
     const others = getActiveOtherBoxes(box.id).map(o => getBoxBounds(o));
-    for (const o of others) {
-      const test = { x: box.x, y: box.y, w, h };
-      if (!rectsOverlap(test, o, BOX_MARGIN)) continue;
-      // 如果原盒子在对方左侧，限制右边缘不越界
-      const maxAllowedW = o.x - BOX_MARGIN - box.x;
-      const maxAllowedH = o.y - BOX_MARGIN - box.y;
-      if (maxAllowedW >= 180 && (box.x + (box.w || 340) <= o.x)) {
-        w = Math.min(w, maxAllowedW);
-      } else if (maxAllowedH >= 120 && (box.y + (box.h || 300) <= o.y)) {
-        h = Math.min(h, maxAllowedH);
+
+    for (let pass = 0; pass < 4; pass++) {
+      let changed = false;
+      for (const o of others) {
+        // 纵向与候选矩形相交 → 右侧的邻居会把右缘钉住
+        const verticalTouch = o.y < box.y + h + BOX_MARGIN && o.y + o.h + BOX_MARGIN > box.y;
+        if (verticalTouch && o.x >= box.x + baseW - 1) {
+          const limit = Math.floor(o.x - BOX_MARGIN - box.x);
+          if (limit < w) {
+            w = limit >= MIN_W ? limit : Math.max(MIN_W, Math.min(w, baseW));
+            changed = true;
+          }
+        }
+        // 横向与候选矩形相交 → 下方的邻居会把下缘钉住
+        const horizontalTouch = o.x < box.x + w + BOX_MARGIN && o.x + o.w + BOX_MARGIN > box.x;
+        if (horizontalTouch && o.y >= box.y + baseH - 1) {
+          const limit = Math.floor(o.y - BOX_MARGIN - box.y);
+          if (limit < h) {
+            h = limit >= MIN_H ? limit : Math.max(MIN_H, Math.min(h, baseH));
+            changed = true;
+          }
+        }
       }
+      if (!changed) break;
     }
-    return { w: Math.max(180, Math.round(w)), h: Math.max(120, Math.round(h)) };
+
+    // 兜底：任何残余重叠都不允许落盘，直接退回上一次的合法尺寸
+    if (hasAnyOverlap({ x: box.x, y: box.y, w, h }, box.id, BOX_MARGIN)) {
+      w = Math.max(MIN_W, Math.min(w, baseW));
+      h = Math.max(MIN_H, Math.min(h, baseH));
+    }
+    return { w: Math.round(w), h: Math.round(h) };
+  }
+
+  // —— 统一的尺寸提交入口 ——
+  // 盒子的形状有三条写入路径：原生 resize 松手(endResize)、元素自身 mouseup、
+  // ResizeObserver 中间帧。以前只有第一条做限幅，后两条直接写原始尺寸，
+  // 于是「改完形状就压到隔壁格子」，且下一次限幅还会拿被污染的 box.w 当基准。
+  // 现在全部改走这里：先限幅、再落样式、再（防抖）落盘。
+  let boxSizeSaveTimer = null;
+  function scheduleBoxSizeSave() {
+    clearTimeout(boxSizeSaveTimer);
+    boxSizeSaveTimer = setTimeout(() => { boxSizeSaveTimer = null; saveState(); }, 180);
+  }
+  function flushBoxSizeSave() {
+    if (!boxSizeSaveTimer) return;
+    clearTimeout(boxSizeSaveTimer);
+    boxSizeSaveTimer = null;
+    saveState();
+  }
+
+  function commitBoxSize(box, el, rawW, rawH) {
+    if (!box || !el || !el.isConnected || box.collapsed) return { w: box.w, h: box.h, clamped: false };
+    if (!(rawW > 80) || !(rawH > 60)) return { w: box.w, h: box.h, clamped: false };
+    const target = clampBoxSizeAgainstNeighbors(box, rawW, rawH);
+    const changed = Math.abs((box.w || 0) - target.w) > 1 || Math.abs((box.h || 0) - target.h) > 1;
+    box.w = target.w;
+    box.h = target.h;
+    if (Math.round(el.offsetWidth) !== target.w) el.style.width = target.w + 'px';
+    if (Math.round(el.offsetHeight) !== target.h) el.style.height = target.h + 'px';
+    if (typeof el.__applyColumns === 'function') el.__applyColumns();
+    if (changed) scheduleBoxSizeSave();
+    syncHitRects();
+    return { w: target.w, h: target.h, clamped: target.w < rawW - 1 || target.h < rawH - 1 };
   }
 
   // 为新建盒子或新开启的功能格子寻找不与任何现有盒子重合的空位
@@ -1411,6 +1571,17 @@
     const clean = (hex || DEFAULT_GLASS_COLOR).replace('#', '');
     const bigint = parseInt(clean, 16);
     return `rgba(${(bigint >> 16) & 255}, ${(bigint >> 8) & 255}, ${bigint & 255}, ${alpha})`;
+  }
+
+  // 格子名称 / 图标是用户输入，插入 innerHTML 前必须转义，
+  // 否则名字里写个 < 就能把整个标题栏拆掉（改名功能上线后这条才真正暴露）
+  function escHtml(v) {
+    return String(v == null ? '' : v)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   function syncHitRects() {
@@ -2318,8 +2489,8 @@
           <div class="fence-header">
             <div class="fence-title">
               <span class="tint-dot" style="background:${dotColor}; color:${dotColor}; filter:brightness(1.35);"></span>
-              <span class="fence-emoji">${box.icon || '🧩'}</span>
-              <span class="fence-title-text">${box.title}</span>
+              <span class="fence-emoji">${escHtml(box.icon || '🧩')}</span>
+              <span class="fence-title-text">${escHtml(box.title)}</span>
               <span class="fence-badge fence-badge-inline">组件</span>
             </div>
             <div class="fence-actions">
@@ -2338,23 +2509,7 @@
         el.querySelector('.btn-more').addEventListener('click', (e) => {
           e.stopPropagation();
           const r = e.currentTarget.getBoundingClientRect();
-          ctxMenu.innerHTML = '';
-          menuAction(box.locked ? '🔓 解锁位置' : '🔒 锁定位置', () => {
-            box.locked = !box.locked;
-            saveState();
-            renderDesktop(document.getElementById('search-input').value);
-          });
-          if (box.edgeDock) menuAction('📌 取消贴边（拉回桌面）', () => undockBox(box));
-          menuAction('🎨 外观设置', () => openDiyModal(box));
-          menuSep();
-          menuAction('✕ 关闭此格子', () => {
-            boxes = boxes.filter(b => b.id !== box.id);
-            saveState();
-            syncClipboardBackendState();
-            renderDesktop(document.getElementById('search-input').value);
-            showToast(`已关闭「${box.title}」，可在设置中随时重新开启`);
-          }, true);
-          openMenuAt(r.right - 210, r.bottom + 6);
+          openBoxMenu(box, r.right - 210, r.bottom + 6);
         });
       } else {
         let rawList = [];
@@ -2398,8 +2553,8 @@
           <div class="fence-header">
             <div class="fence-title">
               <span class="tint-dot" style="background:${dotColor}; color:${dotColor}; filter:brightness(1.35);"></span>
-              ${inSubdir ? '<button class="portal-back-btn" title="返回上一级目录">‹ 返回</button>' : `<span class="fence-emoji">${box.icon || '📁'}</span>`}
-              <span class="fence-title-text" title="${displayTitle}">${displayTitle}</span>
+              ${inSubdir ? '<button class="portal-back-btn" title="返回上一级目录">‹ 返回</button>' : `<span class="fence-emoji">${escHtml(box.icon || '📁')}</span>`}
+              <span class="fence-title-text" title="${escHtml(displayTitle)}">${escHtml(displayTitle)}</span>
               ${box.portalPath && !inSubdir ? '<span style="font-size:10px;opacity:0.65;flex-shrink:0;">[传送门]</span>' : ''}
               <span class="fence-badge fence-badge-inline">${badgeText}</span>
             </div>
@@ -2496,42 +2651,30 @@
           body.appendChild(card);
         });
 
-        // 「⋯」把排序 / 锁定 / 关闭收进一个菜单，标题栏只留一个按钮
+        // 「⋯」把排序 / 重命名 / 锁定 / 关闭收进一个菜单，标题栏只留一个按钮
         el.querySelector('.btn-more').addEventListener('click', (e) => {
           e.stopPropagation();
           const r = e.currentTarget.getBoundingClientRect();
-          const cycle = ['manual', 'name', 'ext', 'time'];
-          const names = { manual: '手动排序', name: '按名称排序', ext: '按类型排序', time: '按修改时间排序' };
-          const next = cycle[(cycle.indexOf(box.sortBy || 'manual') + 1) % cycle.length];
-          ctxMenu.innerHTML = '';
-          menuAction(`⇅ 排序：${names[box.sortBy || 'manual']}（点击切换）`, () => {
-            box.sortBy = next;
-            saveState();
-            showToast(`「${box.title}」已切换为${names[next]}`);
-            renderDesktop(document.getElementById('search-input').value);
-          });
-          menuAction(box.locked ? '🔓 解锁位置' : '🔒 锁定位置', () => {
-            box.locked = !box.locked;
-            saveState();
-            renderDesktop(document.getElementById('search-input').value);
-          });
-          if (box.edgeDock) menuAction('📌 取消贴边（拉回桌面）', () => undockBox(box));
-          menuAction('🎨 外观设置', () => openDiyModal(box));
-          menuSep();
-          menuAction('✕ 关闭此格子', () => {
-            boxes = boxes.filter(b => b.id !== box.id);
-            saveState();
-            syncClipboardBackendState();
-            renderDesktop(document.getElementById('search-input').value);
-            showToast(`已关闭「${box.title}」`);
-          }, true);
-          openMenuAt(r.right - 210, r.bottom + 6);
+          openBoxMenu(box, r.right - 210, r.bottom + 6);
         });
       }
 
       // 锁定 / 外观 / 关闭已统一收进「⋯」菜单，标题栏不再有独立按钮
 
       const header = el.querySelector('.fence-header');
+      // 记住最近交互的格子：没有选中文件时按 F2 就重命名它
+      el.addEventListener('mousedown', () => { lastActiveBoxId = box.id; }, true);
+
+      // 标题栏右键 = 格子菜单（重命名 / 外观 / 锁定 / 关闭）。以前这里根本不弹菜单，
+      // 只能绕到右上角 ⋯，改个名字要多点好几步。
+      header.addEventListener('contextmenu', (e) => {
+        if (e.target.closest('.hdr-btn, .portal-back-btn')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (invoke) invoke('focus_window').catch(() => {});
+        openBoxMenu(box, e.clientX, e.clientY);
+      });
+
       // 双击标题栏：直接切换类名，保留 DOM 让弹簧高度与胶囊圆角过渡动画完整播放
       header.addEventListener('dblclick', (e) => {
         if (e.target.closest('.hdr-btn, .portal-back-btn')) return;
@@ -2713,6 +2856,7 @@
         // 角落上的图标卡片优先走自己的拖拽/双击
         if (e.target.closest('.icon-card')) return;
         el.classList.add('dragging');
+        el.__nativeResizing = true;
         if (invoke) invoke('set_interacting', { active: true });
         // CSS resize 松开鼠标的位置可能在元素之外，必须 document 级收尾，
         // 否则 interacting 永远为真 → 整个桌面被窗口挡住点不动
@@ -2721,19 +2865,28 @@
           window.removeEventListener('blur', endResize);
           if (el.isConnected) {
             el.classList.remove('dragging');
+            el.__nativeResizing = false;
             if (!box.collapsed) {
               const rawW = Math.round(el.offsetWidth);
               const rawH = Math.round(el.offsetHeight);
-              if (rawW > 80 && rawH > 60) {
-                const clamped = clampBoxSizeAgainstNeighbors(box, rawW, rawH);
-                box.w = clamped.w;
-                box.h = clamped.h;
-                el.style.width = box.w + 'px';
-                el.style.height = box.h + 'px';
-                saveState();
+              const res = commitBoxSize(box, el, rawW, rawH);
+              flushBoxSizeSave();
+              // 最后一道保险：万一状态里本来就带着重合（老版本存下的布局），
+              // 松手后立刻整体解一次，绝不让「重合」继续留在屏幕上和状态里
+              if (boxCollisionEnabled && !box.edgeDock &&
+                  hasAnyOverlap({ x: box.x, y: box.y, w: box.w || 340, h: box.h || 300 }, box.id, BOX_MARGIN)) {
+                if (deoverlapAllBoxes()) {
+                  saveState();
+                  renderDesktop(document.getElementById('search-input').value);
+                }
+              }
+              if (res.clamped && boxCollisionEnabled && !box.edgeDock) {
+                showToast(`「${box.title}」已停在可用区域边界，不会压住相邻格子`);
               }
             }
             syncHitRects();
+          } else {
+            el.__nativeResizing = false;
           }
           if (invoke) invoke('set_interacting', { active: false });
         };
@@ -2745,33 +2898,33 @@
           el.classList.remove('dragging');
           if (invoke) invoke('set_interacting', { active: false });
         }
-        if (!box.collapsed && (el.offsetWidth !== box.w || el.offsetHeight !== box.h)) {
-          box.w = el.offsetWidth;
-          box.h = el.offsetHeight;
-          saveState();
-          syncHitRects();
+        if (!box.collapsed) {
+          const rawW = Math.round(el.offsetWidth);
+          const rawH = Math.round(el.offsetHeight);
+          if (Math.abs(rawW - (box.w || 0)) > 1 || Math.abs(rawH - (box.h || 0)) > 1) {
+            commitBoxSize(box, el, rawW, rawH);
+            flushBoxSizeSave();
+          }
         }
       });
 
       stage.appendChild(el);
       if (typeof el.__applyColumns === 'function') el.__applyColumns();
 
-      // CSS resize 手柄拖动不会触发我们的 mouseup，用 ResizeObserver 把尺寸写回 state
+      // CSS resize 手柄拖动不会触发我们的 mouseup，用 ResizeObserver 兜住中间帧与漏收的松手：
+      // 只在本元素确实处于原生缩放过程中才回写（折叠/展开动画、程序改尺寸不参与），
+      // 且回写必须经过 commitBoxSize 限幅，否则会把未校验尺寸写进状态造成重合。
       if (!box.collapsed && typeof ResizeObserver !== 'undefined') {
         let rafId = 0;
         const ro = new ResizeObserver(() => {
           cancelAnimationFrame(rafId);
           rafId = requestAnimationFrame(() => {
             if (!el.isConnected) { ro.disconnect(); return; }
+            if (!el.__nativeResizing || box.collapsed) return;
             const w = Math.round(el.offsetWidth);
             const h = Math.round(el.offsetHeight);
             if (w < 80 || h < 60) return;
-            if (Math.abs(w - (box.w || 0)) > 1 || Math.abs(h - (box.h || 0)) > 1) {
-              box.w = w; box.h = h;
-              saveState();
-              syncHitRects();
-            }
-            if (typeof el.__applyColumns === 'function') el.__applyColumns();
+            commitBoxSize(box, el, w, h);
           });
         });
         ro.observe(el);
@@ -2788,6 +2941,7 @@
   const diyModal = document.getElementById('diy-modal');
   const sysModal = document.getElementById('sys-modal');
   const renameModal = document.getElementById('rename-modal');
+  const boxRenameModal = document.getElementById('box-rename-modal');
   const customColorPicker = document.getElementById('diy-custom-color');
   let selectedColor = DEFAULT_GLASS_COLOR;
   let selectedIconSize = 44;
@@ -2807,19 +2961,44 @@
     diyModal.style.display = panel === 'diy' ? 'flex' : 'none';
     sysModal.style.display = panel === 'sys' ? 'flex' : 'none';
     renameModal.style.display = panel === 'rename' ? 'flex' : 'none';
+    boxRenameModal.style.display = panel === 'boxrename' ? 'flex' : 'none';
+    // 编辑已有盒子时进入「真预览」模式：面板居中、遮罩完全透明，
+    // 桌面上那个盒子在原位置、原亮度下被实时调整，所见即保存后的样子。
+    const previewing = panel === 'diy' && !!editingBoxId;
+    overlay.classList.toggle('preview-mode', previewing);
+    overlay.classList.remove('pv-left');
+    document.querySelectorAll('.fence-box.diy-editing').forEach(n => n.classList.remove('diy-editing'));
+    if (previewing) {
+      const node = document.querySelector(`.fence-box[data-id="${editingBoxId}"]`);
+      if (node) node.classList.add('diy-editing');
+    }
     overlay.classList.add('open');
     if (invoke) requestAnimationFrame(() => invoke('focus_window'));
   }
 
   function closeModal() {
     modalOpen = false;
-    overlay.classList.remove('open');
+    overlay.classList.remove('open', 'preview-mode', 'pv-left');
+    document.querySelectorAll('.fence-box.diy-editing').forEach(n => n.classList.remove('diy-editing'));
     if (invoke) invoke('set_interacting', { active: false });
     syncHitRects();
   }
 
   overlay.addEventListener('mousedown', (e) => {
-    if (e.target === overlay) cancelDiy();
+    if (e.target !== overlay) return;
+    // 点遮罩关闭当前弹窗：格子重命名是独立小窗，别把它当成 DIY 取消（会误重绘桌面）
+    if (boxRenameModal.style.display === 'flex') { closeBoxRename(); return; }
+    // 预览模式下遮罩是完全透明的，用户看不见它。以前点一下桌面空白处（其实点在遮罩上）
+    // 就会静默 cancelDiy() 把刚调好的外观整体回滚 —— 表现为「图标尺寸改小了，关掉面板又变回去」。
+    // 编辑已有盒子时，这个「点外面收起面板」的意图一律当作应用并保存（等价于点「保存」）；
+    // 想丢弃改动请用明确的「取消」按钮或 ESC。
+    if (overlay.classList.contains('preview-mode')) {
+      const saveBtn = document.getElementById('btn-diy-save');
+      if (saveBtn) saveBtn.click();
+      return;
+    }
+    // 新建盒子时点空白处只是丢弃草稿，不会凭空多建一个盒子
+    cancelDiy();
   });
 
   // 取消 DIY：把实时预览改过的盒子数据整体还原，再重绘桌面。
@@ -2876,7 +3055,9 @@
       pv.style.borderRadius = radius + 'px';
       const pi = pv.querySelector('.pv-icon'); if (pi) pi.textContent = icon;
       const pt = pv.querySelector('.pv-title'); if (pt) pt.textContent = title;
-      pv.classList.toggle('no-labels', hideLabels);
+      const pdot = pv.querySelector('.tint-dot');
+      if (pdot) { pdot.style.background = dotColorFor(selectedColor); pdot.style.color = dotColorFor(selectedColor); }
+      pv.classList.toggle('hide-labels', hideLabels);
     }
 
     if (!editingBoxId) return;
@@ -2904,6 +3085,55 @@
     if (inp) inp.addEventListener('input', previewAppearance);
   });
   document.getElementById('diy-hidelabels').addEventListener('change', previewAppearance);
+
+  // 预览卡片里的图标：条数 / 名称 / 图标都跟着真实盒子走，布局公式与 renderDesktop 完全一致
+  const PV_GLYPHS = ['🖼️', '📄', '📁', '🎵', '🎬', '📦'];
+  function dotColorFor(color) {
+    return (!color || String(color).toLowerCase() === DEFAULT_GLASS_COLOR) ? '#38bdf8' : color;
+  }
+  function previewCardItems() {
+    const box = editingBoxId ? boxes.find(b => b.id === editingBoxId) : null;
+    if (!box || (box.widgetType && box.widgetType !== 'files')) return [];
+    if (box.portalPath) return portalCache[box.id] || [];
+    return classifyDesktopItems(desktopItems)[box.id] || [];
+  }
+  function renderPreviewCard() {
+    const pv = document.getElementById('diy-preview-box');
+    if (!pv) return;
+    const body = pv.querySelector('.fence-body');
+    if (!body) return;
+    const padAdd = selectedDensity === 'compact' ? 12 : selectedDensity === 'spacious' ? 28 : 18;
+    const colW = selectedIconSize + padAdd;
+    const gapX = selectedGapX, gapY = selectedGapY;
+    body.style.columnGap = gapX + 'px';
+    body.style.rowGap = gapY + 'px';
+    const avail = Math.max(0, body.clientWidth - 24);   // 与真实盒子一样：左右 padding 各 12px
+    let cols = avail > 0 ? Math.floor((avail + gapX) / (colW + gapX)) : 3;
+    cols = Math.max(1, Math.min(cols, 8));
+    body.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+
+    const items = previewCardItems();
+    // 最多铺两行：卡片高度是自适应的，两行永远完整显示，不会被切在半截
+    const count = Math.min(Math.max(items.length, 3), Math.max(3, cols * 2));
+    body.innerHTML = '';
+    for (let i = 0; i < count; i++) {
+      const it = items[i];
+      const card = document.createElement('div');
+      card.className = 'icon-card';
+      const label = it ? it.name : ['示例图片', '示例文档', '示例文件夹'][i % 3];
+      card.innerHTML = (it && it.icon_data)
+        ? `<img class="icon-img" style="width:${selectedIconSize}px;height:${selectedIconSize}px;" src="${it.icon_data}" alt="" />`
+        : `<div class="icon-glyph" style="width:${selectedIconSize}px;height:${selectedIconSize}px;font-size:${Math.round(selectedIconSize * 0.5)}px;">${PV_GLYPHS[i % PV_GLYPHS.length]}</div>`;
+      const nm = document.createElement('div');
+      nm.className = 'icon-name';
+      nm.textContent = label;
+      card.appendChild(nm);
+      body.appendChild(card);
+    }
+    const cnt = document.getElementById('pv-count');
+    if (cnt) cnt.textContent = String(items.length || count);
+    pv.classList.toggle('hide-labels', document.getElementById('diy-hidelabels').checked);
+  }
   // 图标尺寸滑杆：拖动即时预览，保存后与预览完全一致
   const iconsizeSlider = document.getElementById('diy-iconsize');
   const valIconSize = document.getElementById('val-iconsize');
@@ -2917,6 +3147,8 @@
 
   // 图标尺寸即时预览：改的是盒子真实 iconSize 与列宽，和保存后渲染用同一套公式
   function previewIconSize() {
+    // 先把面板里的迷你盒子刷到位（新建盒子也要跟手），再动桌面上的真实盒子
+    renderPreviewCard();
     if (!editingBoxId) return;
     const box = boxes.find(b => b.id === editingBoxId);
     if (box) box.iconSize = selectedIconSize;
@@ -2960,6 +3192,7 @@
   }
 
   function previewGaps() {
+    renderPreviewCard();
     if (!editingBoxId) return;
     const box = boxes.find(b => b.id === editingBoxId);
     if (box) { box.gapX = selectedGapX; box.gapY = selectedGapY; }
@@ -3130,6 +3363,7 @@
     document.getElementById('btn-diy-delete').style.display = (box && boxes.length > 1) ? 'block' : 'none';
     showModalPanel('diy');
     previewAppearance();
+    renderPreviewCard();
   }
 
   let cachedAutostart = localStorage.getItem('deskaura_autostart') === '1';
@@ -3177,6 +3411,135 @@
   }
   document.getElementById('btn-rename-confirm').addEventListener('click', submitRename);
   document.getElementById('rename-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') submitRename(); });
+
+  // ===================== 重命名已创建的格子 =====================
+  // 之前只能进「外观设置」再滚到名称输入框，入口太深；这里给一个独立小窗，
+  // 从格子右上角 ⋯ 菜单 / 格子标题右键直接进。
+  let renamingBoxId = null;
+
+  function boxDiskDir(box) {
+    return box && box.portalPath ? box.portalPath : '';
+  }
+  function baseNameOf(p) {
+    return String(p || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || '';
+  }
+
+  function openBoxRenameModal(box) {
+    if (!box) return;
+    renamingBoxId = box.id;
+    const inp = document.getElementById('box-rename-input');
+    const iconInp = document.getElementById('box-rename-icon');
+    inp.value = box.title || '';
+    iconInp.value = box.icon || '';
+    const dir = boxDiskDir(box);
+    const diskRow = document.getElementById('box-rename-disk-row');
+    const diskChk = document.getElementById('box-rename-disk');
+    const diskLabel = document.getElementById('box-rename-disk-label');
+    const hint = document.getElementById('box-rename-hint');
+    const stack = portalNavStack[box.id];
+    const inSub = Array.isArray(stack) && stack.length > 1;
+    diskChk.checked = false;
+    if (dir) {
+      diskRow.style.display = 'flex';
+      diskLabel.textContent = `同时重命名磁盘文件夹「${baseNameOf(dir)}」`;
+      hint.textContent = inSub
+        ? '当前在子目录里，这里改的是格子根名称；确定后会回到根目录。'
+        : '只改显示名不会动磁盘；勾选上面那项才会真正重命名磁盘文件夹。';
+    } else {
+      diskRow.style.display = 'none';
+      hint.textContent = '只修改桌面上显示的名称，不会动到磁盘上的文件。';
+    }
+    showModalPanel('boxrename');
+    setTimeout(() => { inp.focus(); inp.select(); }, 30);
+  }
+
+  function closeBoxRename() {
+    renamingBoxId = null;
+    closeModal();
+  }
+
+  function refreshPortalWatch() {
+    if (!invoke) return;
+    const dirs = boxes
+      .filter(b => (!b.widgetType || b.widgetType === 'files') && b.portalPath)
+      .map(b => getActivePortalDir(b));
+    invoke('watch_directories', { extraDirs: dirs }).catch(() => {});
+  }
+
+  async function submitBoxRename() {
+    const box = boxes.find(b => b.id === renamingBoxId);
+    if (!box) { closeBoxRename(); return; }
+    const inp = document.getElementById('box-rename-input');
+    const iconInp = document.getElementById('box-rename-icon');
+    const diskChk = document.getElementById('box-rename-disk');
+    const btn = document.getElementById('btn-box-rename-confirm');
+    const val = inp.value.replace(/\s+/g, ' ').trim();
+    if (!val) { showToast('格子名称不能为空'); inp.focus(); return; }
+    const icon = iconInp.value.trim();
+    const oldDir = boxDiskDir(box);
+    const syncDisk = !!(diskChk.checked && oldDir && invoke);
+    const unchangedName = val === box.title;
+    if (syncDisk && !unchangedName) btn.disabled = true;
+
+    try {
+      if (syncDisk) {
+        const newDir = await invoke('rename_item', { srcPath: oldDir, newName: val });
+        box.portalPath = newDir;
+        portalNavStack[box.id] = [newDir];
+        if (invoke) {
+          try { portalCache[box.id] = await invoke('get_folder_items', { folderPath: newDir }); }
+          catch (_) { portalCache[box.id] = []; }
+        }
+      }
+    } catch (err) {
+      btn.disabled = false;
+      const msg = err && err.message ? err.message : String(err);
+      showToast('重命名磁盘文件夹失败：' + msg);
+      return;
+    }
+    btn.disabled = false;
+
+    box.title = val;
+    if (icon) box.icon = icon;
+
+    // 改名后从子目录退回根目录：否则标题栏显示的还是子目录名，看起来像没改成功
+    if (box.portalPath) {
+      const stack = portalNavStack[box.id];
+      if (Array.isArray(stack) && stack.length > 1) {
+        portalNavStack[box.id] = [box.portalPath];
+        if (invoke) {
+          try { portalCache[box.id] = await invoke('get_folder_items', { folderPath: box.portalPath }); }
+          catch (_) {}
+        }
+      }
+    }
+
+    // DIY 面板正开着这个格子时，把里面的名称 / 图标同步过去
+    if (editingBoxId === box.id) {
+      const dn = document.getElementById('diy-name');
+      const di = document.getElementById('diy-icon');
+      if (dn) dn.value = val;
+      if (di && icon) di.value = icon;
+      if (diyBackup) { diyBackup.title = val; if (icon) diyBackup.icon = icon; }
+      renderPreviewCard();
+    }
+
+    renamingBoxId = null;
+    saveState();
+    closeModal();
+    renderDesktop(document.getElementById('search-input').value);
+    syncHitRects();
+    refreshPortalWatch();
+    showToast(syncDisk ? `已重命名为「${val}」，磁盘文件夹同步改名` : `已重命名为「${val}」`);
+  }
+  document.getElementById('btn-box-rename-cancel').addEventListener('click', closeBoxRename);
+  document.getElementById('btn-box-rename-confirm').addEventListener('click', submitBoxRename);
+  document.getElementById('box-rename-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); submitBoxRename(); }
+  });
+  document.getElementById('box-rename-icon').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); submitBoxRename(); }
+  });
 
   document.getElementById('chk-autostart').addEventListener('change', async (e) => {
     if (!invoke) return;
@@ -3339,6 +3702,41 @@
     // 把菜单矩形同步给鼠标钩子：点在菜单内时钩子必须放行，
     // 否则它广播的 close-context-menu 会在 mouseup 之前把菜单藏掉。
     if (invoke) invoke('set_context_menu_open', { open: true, rect: [left, top, mw, mh] }).catch(() => {});
+  }
+
+  // 格子自己的一套菜单：「⋯」按钮与标题栏右键共用，保证两处入口一致
+  function openBoxMenu(box, left, top) {
+    if (!box) return;
+    const isFileBox = !box.widgetType || box.widgetType === 'files';
+    ctxMenu.innerHTML = '';
+    menuAction('✏️ 重命名此格子', () => openBoxRenameModal(box), { hint: 'F2' });
+    if (isFileBox) {
+      const cycle = ['manual', 'name', 'ext', 'time'];
+      const names = { manual: '手动排序', name: '按名称排序', ext: '按类型排序', time: '按修改时间排序' };
+      const next = cycle[(cycle.indexOf(box.sortBy || 'manual') + 1) % cycle.length];
+      menuAction(`⇅ 排序：${names[box.sortBy || 'manual']}（点击切换）`, () => {
+        box.sortBy = next;
+        saveState();
+        showToast(`「${box.title}」已切换为${names[next]}`);
+        renderDesktop(document.getElementById('search-input').value);
+      });
+    }
+    menuAction(box.locked ? '🔓 解锁位置' : '🔒 锁定位置', () => {
+      box.locked = !box.locked;
+      saveState();
+      renderDesktop(document.getElementById('search-input').value);
+    });
+    if (box.edgeDock) menuAction('📌 取消贴边（拉回桌面）', () => undockBox(box));
+    menuAction('🎨 外观设置', () => openDiyModal(box));
+    menuSep();
+    menuAction('✕ 关闭此格子', () => {
+      boxes = boxes.filter(b => b.id !== box.id);
+      saveState();
+      syncClipboardBackendState();
+      renderDesktop(document.getElementById('search-input').value);
+      showToast(`已关闭「${box.title}」，可在设置中随时重新开启`);
+    }, true);
+    openMenuAt(left, top);
   }
 
   async function createNewInBundle(kind, quiet = false) {
@@ -3791,6 +4189,11 @@
     else if (ctrl && key === 'v') { e.preventDefault(); pasteFiles(''); }
     else if (e.altKey && e.key === 'Enter' && paths.length === 1) { e.preventDefault(); runBackend('show_item_properties', { path: paths[0] }); }
     else if (e.key === 'F2' && paths.length === 1) { e.preventDefault(); openRenameModal(findItemByPath(paths[0])); }
+    else if (e.key === 'F2' && paths.length === 0 && lastActiveBoxId) {
+      // 没选中文件时，F2 重命名最近点过的格子
+      const b = boxes.find(x => x.id === lastActiveBoxId);
+      if (b) { e.preventDefault(); openBoxRenameModal(b); }
+    }
     else if (e.key === 'Delete' && paths.length) { e.preventDefault(); trashPaths(paths, `已将 ${paths.length} 项移入回收站`); }
     else if (e.key === 'Enter' && paths.length === 1) { e.preventDefault(); invoke('open_item', { path: paths[0] }).catch(() => {}); }
   });
