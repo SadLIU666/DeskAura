@@ -4,16 +4,20 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.5.1_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.5.1/DeskAura_0.5.1_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.5.1_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.5.1/DeskAura_0.5.1_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.6.0_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.0/DeskAura_0.6.0_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.6.0_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.0/DeskAura_0.6.0_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
 
-## v0.5.1 更新内容
+## v0.6.0 更新内容
 
-- **全新独立设置窗口**：仿 DeskBox 的侧边栏 + 卡片式布局（常规 / 外观 / 窗口与交互 / 文件与整理 / 功能格子 / 数据与备份 / 关于），支持设置搜索、深浅色自适应；点击托盘图标或工具条「⚙️ 设置」即可打开
-- **性能重构，空闲零轮询**：全局热键改阻塞式消息循环、鼠标穿透改 WH_MOUSE_LL 低级钩子事件驱动、自动归类改文件系统 watcher 事件驱动（保留 10s 兜底扫描），待机 CPU 占用趋近 0
-- **健壮性**：快捷键注册失败会在托盘 / 设置中提示；分辨率或显示器变化后桌面层自动重新适配；图标缓存锁拆分为短锁快照，扫描期间不再阻塞退出与清缓存
-- **安全加固**：启用 CSP 内容安全策略；调试版（target\debug）禁止注册开机自启
+- **拖拽入盒**：从资源管理器 / 浏览器直接把文件拖进盒子即可收纳；映射了「传送门」文件夹的盒子会执行真实移动
+- **布局清晰不再跑丢**：盒子坐标按视口比例存储，改分辨率 / 切换缩放比 / 接副屏后自动按比例迁移并兜底拉回可视区
+- **主题跟随系统**：外观新增「跟随系统」档，深浅色切换自动换玻璃质感
+- **应用内自动更新**：设置 → 关于 → 检查更新，走 GitHub Releases + minisign 签名校验，下载完成后自动重启（见 [SIGNING.md](SIGNING.md)）
+- **拼音首字母搜索**：`Alt+F` 全局搜索支持首字母，`jsq` → 计算器、`wx` → 微信
+- **待办到点提醒**：待办项可设置提醒时间，到点弹 Windows 系统通知
+- **性能细节**：图标缓存落盘免去全量克隆；桌面扫描增量签名，无变化时不再重复传输图标数据
+- **winget 上架材料**：`dist/winget/` 内含 manifest，可提交至 winget-pkgs（见 [dist/winget/README.md](dist/winget/README.md)）
 
 ## 主要功能
 

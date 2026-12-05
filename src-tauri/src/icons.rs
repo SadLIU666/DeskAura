@@ -73,33 +73,36 @@ pub fn load_disk_cache(path: &Path) -> HashMap<String, IconCacheEntry> {
         .collect()
 }
 
-pub fn save_disk_cache_async(path: PathBuf, map: HashMap<String, IconCacheEntry>) {
-    thread::spawn(move || {
-        let mut entries: Vec<(&String, &IconCacheEntry)> = map.iter().collect();
-        entries.sort_by(|a, b| b.1.touched.cmp(&a.1.touched));
+pub fn save_disk_cache_async(path: PathBuf, map: &HashMap<String, IconCacheEntry>) {
+    // 先裁剪 + 序列化为字符串（无全量 clone），后台线程只负责落盘
+    let mut entries: Vec<(&String, &IconCacheEntry)> = map.iter().collect();
+    entries.sort_by(|a, b| b.1.touched.cmp(&a.1.touched));
 
-        let mut kept: Vec<(&String, &IconCacheEntry)> = Vec::new();
-        let mut bytes = 0usize;
-        for (k, v) in entries {
-            let size = k.len() + v.data.len() + 32;
-            if kept.len() >= MAX_CACHE_ENTRIES || bytes + size > MAX_CACHE_BYTES {
-                break;
-            }
-            kept.push((k, v));
-            bytes += size;
+    let mut kept_len = 0usize;
+    let mut kept_bytes = 0usize;
+    let mut obj = serde_json::Map::new();
+    for (k, v) in entries {
+        let size = k.len() + v.data.len() + 32;
+        if kept_len >= MAX_CACHE_ENTRIES || kept_bytes + size > MAX_CACHE_BYTES {
+            break;
         }
+        if let Ok(val) = serde_json::to_value(v) {
+            obj.insert(k.clone(), val);
+            kept_len += 1;
+            kept_bytes += size;
+        }
+    }
+    let json = match serde_json::to_string(&serde_json::Value::Object(obj)) {
+        Ok(s) => s,
+        Err(_) => return,
+    };
 
-        let trimmed: HashMap<String, IconCacheEntry> = kept
-            .into_iter()
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect();
-        if let Ok(json) = serde_json::to_string(&trimmed) {
-            let tmp = path.with_extension("tmp");
-            if fs::write(&tmp, &json).is_ok() {
-                let _ = fs::rename(&tmp, &path);
-            } else {
-                let _ = fs::write(&path, json);
-            }
+    thread::spawn(move || {
+        let tmp = path.with_extension("tmp");
+        if fs::write(&tmp, &json).is_ok() {
+            let _ = fs::rename(&tmp, &path);
+        } else {
+            let _ = fs::write(&path, json);
         }
     });
 }
