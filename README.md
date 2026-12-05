@@ -4,9 +4,16 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.6.6_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.6/DeskAura_0.6.6_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.6.6_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.6/DeskAura_0.6.6_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.6.7_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.7/DeskAura_0.6.7_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.6.7_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.7/DeskAura_0.6.7_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.6.7 更新内容
+
+- **搜索框图标重做**：取消按钮从字体「✕」换成细线 SVG 叉，20px 正圆、带悬停/按下动效与焦点环
+- 取消按钮改为「按需浮现」：输入框为空时隐藏，有内容或鼠标悬停才出现，界面更干净
+- 左侧放大镜同样换成细线 SVG，聚焦时变蓝，与整体玻璃质感统一
+- 顺带同步 placeholder 颜色与输入框最小宽度，长占位文字不再挤掉按钮
 
 ## v0.6.6 更新内容
 

@@ -350,7 +350,33 @@
   }
   #search-bar.active { transform: translateX(-50%) translateY(0); opacity: 1; }
   #search-bar:focus-within { border-color: rgba(56, 189, 248, 0.65); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5), 0 0 0 2px rgba(56, 189, 248, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.45); }
-  #search-input { flex: 1; background: transparent; border: none; outline: none; color: #fff; font-size: 13px; user-select: text; }
+  #search-input { flex: 1; background: transparent; border: none; outline: none; color: #fff; font-size: 13px; user-select: text; min-width: 0; }
+  #search-input::placeholder { color: rgba(255, 255, 255, 0.42); }
+
+  /* 搜索图标：统一成细线 SVG，比 emoji 干净、不随字体渲染变形 */
+  #search-bar .search-ico { flex: none; width: 15px; height: 15px; display: inline-flex; align-items: center; justify-content: center; color: rgba(255, 255, 255, 0.46); transition: color 0.2s ease; }
+  #search-bar:focus-within .search-ico { color: rgba(56, 189, 248, 0.9); }
+  #search-bar .search-ico svg { width: 15px; height: 15px; display: block; }
+
+  /* 清空/收起按钮：20px 圆形，默认隐身，有内容或悬停才浮现 */
+  #btn-close-search {
+    flex: none; width: 20px; height: 20px; padding: 0; margin-left: 1px;
+    display: inline-flex; align-items: center; justify-content: center;
+    border: none; border-radius: 50%; cursor: pointer;
+    background: rgba(255, 255, 255, 0.1);
+    color: rgba(255, 255, 255, 0.7);
+    opacity: 0; transform: scale(0.8);
+    transition: opacity 0.18s ease, transform 0.2s var(--spring), background 0.18s ease, color 0.18s ease;
+    -webkit-app-region: no-drag;
+  }
+  #btn-close-search svg { width: 8.5px; height: 8.5px; display: block; }
+  #btn-close-search svg path { stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; }
+  #search-bar.has-text #btn-close-search,
+  #search-bar:hover #btn-close-search,
+  #search-bar:focus-within #btn-close-search { opacity: 1; transform: scale(1); }
+  #btn-close-search:hover { background: rgba(255, 255, 255, 0.22); color: #fff; transform: scale(1.12); }
+  #btn-close-search:active { background: rgba(255, 255, 255, 0.3); transform: scale(0.9); }
+  #btn-close-search:focus-visible { outline: 2px solid rgba(56, 189, 248, 0.75); outline-offset: 1px; }
 
   #toast {
     position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%) translateY(44px) scale(0.95);
@@ -435,9 +461,9 @@
   <div id="drag-ghost"><div id="drag-ghost-icon"></div><div id="drag-ghost-badge">拖动中</div></div>
 
   <div id="search-bar" class="active">
-    <span>🔍</span>
+    <span class="search-ico" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none"><circle cx="7" cy="7" r="4.55" stroke="currentColor" stroke-width="1.55"/><path d="M10.55 10.55 L13.9 13.9" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"/></svg></span>
     <input id="search-input" type="text" placeholder="搜索应用或文件 (Alt+F 随时呼出 / Enter 打开)..." />
-    <button id="btn-close-search" title="隐藏搜索框" style="background:transparent;border:none;color:rgba(255,255,255,0.65);cursor:pointer;font-size:13px;padding:2px 6px;border-radius:50%;">✕</button>
+    <button id="btn-close-search" title="清空并收起搜索框" aria-label="清空并收起搜索框"><svg viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="M1.7 1.7 L8.3 8.3"/><path d="M8.3 1.7 L1.7 8.3"/></svg></button>
   </div>
 
   <div id="control-pill">
@@ -2651,7 +2677,12 @@
   function hideSearch() {
     searchBar.classList.remove('active');
     if (searchInput.value) { searchInput.value = ''; renderDesktop(''); }
+    syncSearchTextState();
     syncHitRects();
+  }
+  // 有内容时才显示「清空」按钮，空的时候让输入框显得更干净
+  function syncSearchTextState() {
+    searchBar.classList.toggle('has-text', searchInput.value.length > 0);
   }
   function toggleSearch() { if (searchBar.classList.contains('active')) hideSearch(); else showSearch(true); }
   searchBar.addEventListener('mousedown', () => { if (invoke) invoke('focus_window'); setTimeout(() => searchInput.focus(), 10); });
@@ -2669,6 +2700,7 @@
   let searchDebounce = null;
   searchInput.addEventListener('input', (e) => {
     if (isComposing) return;
+    syncSearchTextState();
     clearTimeout(searchDebounce);
     const q = e.target.value;
     searchDebounce = setTimeout(() => renderDesktop(q), 65);
@@ -2692,7 +2724,7 @@
       if (modalOpen) closeModal();
       else if (selectedPaths.size > 0) clearSelection();
       else if (isPeeking) { if (invoke) invoke('set_peek_mode', { peek: false }); setPeekUI(false); }
-      else if (searchBar.classList.contains('active')) { if (searchInput.value) { searchInput.value = ''; renderDesktop(''); } else hideSearch(); }
+      else if (searchBar.classList.contains('active')) { if (searchInput.value) { searchInput.value = ''; renderDesktop(''); syncSearchTextState(); } else hideSearch(); }
     }
   });
 
