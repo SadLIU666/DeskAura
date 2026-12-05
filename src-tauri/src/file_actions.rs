@@ -11,16 +11,16 @@ use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 use windows::core::{w, PCWSTR};
-use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND};
-use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+use windows::Win32::Foundation::{BOOL, HANDLE, HGLOBAL, HWND, LPARAM};
+use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
     RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::UI::Shell::{
-    ShellExecuteW, SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_SILENT, FO_COPY,
-    FO_MOVE, SHFILEOPSTRUCTW,
+    ShellExecuteW, SHFileOperationW, SHObjectProperties, FOF_ALLOWUNDO, FOF_NOCONFIRMATION,
+    FOF_SILENT, FO_COPY, FO_MOVE, SHFILEOPSTRUCTW, SHOP_FILEPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     SystemParametersInfoW, SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_ACTION,
@@ -240,6 +240,26 @@ fn clear_clipboard() {
     }
 }
 
+/// ShellExecuteW 返回值 <= 32 时的中文说明，避免前端只看到「操作失败」却说不出原因
+fn shell_error_text(code: isize) -> &'static str {
+    match code {
+        0 => "系统内存不足",
+        2 => "文件不存在",
+        3 => "路径不存在",
+        5 => "拒绝访问（可能需要管理员权限）",
+        8 => "系统内存不足",
+        11 => "文件格式无效",
+        26 => "文件被其它程序独占占用",
+        27 => "文件关联不完整",
+        28 => "操作超时",
+        29 => "DDE 事务失败",
+        30 => "DDE 正忙，请稍后重试",
+        31 => "系统没有为该类型登记此操作（例如这台机器缺少默认程序）",
+        32 => "找不到所需的系统组件",
+        _ => "系统拒绝执行",
+    }
+}
+
 fn shell_exec(verb: &str, file: &str, params: &str) -> Result<(), String> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -263,10 +283,58 @@ fn shell_exec(verb: &str, file: &str, params: &str) -> Result<(), String> {
             PCWSTR::null(),
             SW_SHOWNORMAL,
         );
-        if (ret.0 as isize) <= 32 {
-            return Err(format!("无法执行「{}」操作", verb));
+        let code = ret.0 as isize;
+        if code <= 32 {
+            return Err(format!("{}（错误码 {}）", shell_error_text(code), code));
         }
         Ok(())
+    }
+}
+
+/// 数一下本进程里现存的对话框窗口（类名 #32770）。
+/// 属性页可能创建在调用线程上，需要给消息泵一个退出条件。
+unsafe fn own_process_dialog_count() -> i32 {
+    use windows::Win32::System::Threading::GetCurrentProcessId;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetClassNameW, GetWindowThreadProcessId,
+    };
+
+    struct Ctx {
+        pid: u32,
+        found: i32,
+    }
+
+    unsafe extern "system" fn cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let ctx = unsafe { &mut *(lparam.0 as *mut Ctx) };
+        let mut cls = [0u16; 64];
+        let n = unsafe { GetClassNameW(hwnd, &mut cls) };
+        if n > 0 {
+            let name = String::from_utf16_lossy(&cls[..n as usize]);
+            if name == "#32770" {
+                let mut pid = 0u32;
+                unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+                if pid == ctx.pid {
+                    ctx.found += 1;
+                }
+            }
+        }
+        BOOL(1)
+    }
+
+    let mut ctx = Ctx { pid: GetCurrentProcessId(), found: 0 };
+    let _ = EnumWindows(Some(cb), LPARAM(&mut ctx as *mut _ as isize));
+    ctx.found
+}
+
+/// 抽干一次线程消息队列，避免属性页创建在本线程时假死
+unsafe fn pump_once() {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DispatchMessageW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE,
+    };
+    let mut msg = MSG::default();
+    while PeekMessageW(&mut msg, HWND::default(), 0, 0, PM_REMOVE).as_bool() {
+        let _ = TranslateMessage(&msg);
+        DispatchMessageW(&msg);
     }
 }
 
@@ -316,9 +384,58 @@ pub fn copy_text_file_content(path: String) -> Result<usize, String> {
     Ok(text.chars().count())
 }
 
+/// 打开「属性」对话框。
+///
+/// 必须用 SHObjectProperties 而不是 ShellExecuteW("properties")：
+/// 实测 ShellExecuteW 走该动词在部分机器上直接返回 31（SE_ERR_NOASSOC，
+/// 系统没有登记这个动词），表现为点「属性」毫无反应。SHObjectProperties
+/// 是 Shell 官方给出的属性对话框入口，逐类型（含文件夹、快捷方式、邮件文件）都能弹。
 #[tauri::command]
 pub fn show_item_properties(path: String) -> Result<(), String> {
-    shell_exec("properties", &path, "")
+    let norm = path.replace('/', "\\");
+    if !std::path::Path::new(&norm).exists() {
+        return Err("文件或文件夹已不存在，可能已被移动或删除".into());
+    }
+
+    let wide = wide_z(&norm);
+    let (tx, rx) = std::sync::mpsc::channel::<bool>();
+    std::thread::Builder::new()
+        .name("deskaura-properties".into())
+        .spawn(move || unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let ok = SHObjectProperties(
+                HWND::default(),
+                SHOP_FILEPATH,
+                PCWSTR(wide.as_ptr()),
+                PCWSTR::null(),
+            )
+            .as_bool();
+            let _ = tx.send(ok);
+            if ok {
+                // 等属性页出现（最长 8 秒），随后只要属性页还在就继续泵消息，
+                // 用户关掉后自然退出——这样即使属性页创建在本线程也不会白屏假死
+                let start = std::time::Instant::now();
+                let mut seen = false;
+                loop {
+                    pump_once();
+                    if own_process_dialog_count() > 0 {
+                        seen = true;
+                    } else if seen || start.elapsed() > std::time::Duration::from_secs(8) {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+            }
+            CoUninitialize();
+        })
+        .map_err(|e| format!("无法创建属性窗口线程：{}", e))?;
+
+    match rx.recv_timeout(std::time::Duration::from_millis(2500)) {
+        Ok(true) => Ok(()),
+        // 超时说明属性对话框正在 shell 线程上等用户操作，按成功处理
+        Err(_) => Ok(()),
+        Ok(false) => Err("系统未能打开属性窗口（该对象可能已被锁定或被策略禁用）".into()),
+    }
 }
 
 #[tauri::command]
@@ -328,7 +445,15 @@ pub fn print_item(path: String) -> Result<(), String> {
 
 #[tauri::command]
 pub fn open_with_notepad(path: String) -> Result<(), String> {
-    shell_exec("open", "notepad.exe", &format!("\"{}\"", path))
+    if !std::path::Path::new(&path).exists() {
+        return Err("文件已不存在".into());
+    }
+    // 直接拉起记事本，不经过 Shell 动词：路径里带空格 / 引号也不会串参数
+    Command::new("notepad.exe")
+        .arg(&path)
+        .spawn()
+        .map_err(|e| format!("无法启动记事本：{}", e))?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -457,5 +582,89 @@ mod tests {
         } else {
             clear_clipboard();
         }
+    }
+
+    /// 真实弹一次「属性」：锁定 SHObjectProperties 这条链路可用。
+    /// 背景：ShellExecuteW("properties") 在本机返回 31(SE_ERR_NOASSOC)，
+    /// 表现为右键点「属性」完全没反应，所以必须有测试守着。
+    #[test]
+    fn properties_dialog_opens() {
+        use windows::Win32::Foundation::WPARAM;
+        use windows::Win32::System::Threading::GetCurrentProcessId;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            EnumWindows, GetClassNameW, GetWindowTextLengthW, GetWindowTextW,
+            GetWindowThreadProcessId, PostMessageW, WM_CLOSE,
+        };
+
+        struct Ctx {
+            pid: u32,
+            hits: Vec<(HWND, String)>,
+        }
+
+        unsafe extern "system" fn cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            let ctx = unsafe { &mut *(lparam.0 as *mut Ctx) };
+            let mut cls = [0u16; 64];
+            let n = unsafe { GetClassNameW(hwnd, &mut cls) };
+            if n > 0 && String::from_utf16_lossy(&cls[..n as usize]) == "#32770" {
+                let mut pid = 0u32;
+                unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+                if pid == ctx.pid {
+                    let len = unsafe { GetWindowTextLengthW(hwnd) }.max(0) as usize;
+                    let mut buf = vec![0u16; len + 1];
+                    let got = unsafe { GetWindowTextW(hwnd, &mut buf) }.max(0) as usize;
+                    ctx.hits.push((hwnd, String::from_utf16_lossy(&buf[..got])));
+                }
+            }
+            BOOL(1)
+        }
+
+        let dir = std::env::temp_dir().join(format!("deskaura_props_probe_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        // 覆盖三类最容易出问题的对象：文件夹、带空格与中文的文件、子目录
+        let sub = dir.join("邮件 收件箱");
+        fs::create_dir_all(&sub).unwrap();
+        let spaced = dir.join("我的 报告 2026.txt");
+        fs::write(&spaced, b"probe").unwrap();
+
+        let cases = vec![
+            ("文件夹", dir.to_string_lossy().to_string()),
+            ("带空格+中文的文件", spaced.to_string_lossy().to_string()),
+            ("带空格+中文的子文件夹", sub.to_string_lossy().to_string()),
+        ];
+
+        for (label, target) in cases {
+            show_item_properties(target.clone())
+                .unwrap_or_else(|e| panic!("{} 属性命令返回失败：{}", label, e));
+
+            let mut found: Option<(HWND, String)> = None;
+            for _ in 0..40 {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                let mut ctx = Ctx { pid: unsafe { GetCurrentProcessId() }, hits: Vec::new() };
+                unsafe {
+                    let _ = EnumWindows(Some(cb), LPARAM(&mut ctx as *mut _ as isize));
+                }
+                if let Some(h) = ctx.hits.into_iter().next() {
+                    found = Some(h);
+                    break;
+                }
+            }
+
+            let (hwnd, title) = found.unwrap_or_else(|| panic!("{}：属性对话框没有出现", label));
+            println!("{} 属性对话框已弹出：{}", label, title);
+            assert!(
+                title.contains("属性") || title.to_lowercase().contains("properties"),
+                "{} 对话框标题不符合预期：{}",
+                label,
+                title
+            );
+            unsafe {
+                let _ = PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

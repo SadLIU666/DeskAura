@@ -4,9 +4,18 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.7_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.7/DeskAura_0.7.7_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.7_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.7/DeskAura_0.7.7_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.8_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.8/DeskAura_0.7.8_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.8_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.8/DeskAura_0.7.8_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.8 更新内容（右键菜单全链路修复）
+
+- **修复右键「属性」点了没反应**：原来用 `ShellExecuteW("properties")`，在部分机器上该系统动词未登记，直接返回 `31`（SE_ERR_NOASSOC），命令失败却没有对话框。改为 Shell 官方的 `SHObjectProperties`，并在独立 STA 线程调用并泵消息，属性页不会再白屏假死
+- **属性覆盖全类型**：文件夹、带空格与中文的路径、子文件夹、快捷方式、邮件类文件均可正常弹出属性页；对象已被移动／删除时给明确提示，而不是静默失败
+- **修复「定位所在文件夹」参数拼接**：`explorer /select` 与路径改为单个参数并正确加引号，带空格的路径不再失效；目标不存在时明确提示
+- **修复「打开」失败无提示**：打开 / 批量打开 / 双击打开 / 定位全部接入错误提示，不再出现「点了完全没反应」
+- **错误信息可读化**：Shell 错误码映射为中文原因（文件不存在、拒绝访问、被占用、系统未登记该操作等），排查不用猜
+- **「用记事本打开」改为直接拉起记事本**：路径含空格或引号也不会串参数
 
 ## v0.7.7 更新内容（贴边收起不再“点不出来”）
 

@@ -653,7 +653,17 @@ fn shell_execute(path: &str, verb: &str) -> Result<(), String> {
         )
     };
     if (result.0 as isize) <= 32 {
-        return Err(format!("无法打开「{}」", path));
+        let code = result.0 as isize;
+        let hint = match code {
+            2 => "文件不存在",
+            3 => "路径不存在",
+            5 => "拒绝访问（可能需要管理员权限）",
+            11 => "文件格式无效",
+            26 => "文件被其它程序独占占用",
+            31 => "系统没有为该类型登记此操作",
+            _ => "系统拒绝执行",
+        };
+        return Err(format!("{}：{}（错误码 {}）", hint, path, code));
     }
     Ok(())
 }
@@ -670,10 +680,16 @@ pub fn open_item(path: String) -> Result<(), String> {
 
 #[tauri::command]
 pub fn reveal_in_explorer(path: String) -> Result<(), String> {
+    let norm = path.replace('/', "\\");
+    if !Path::new(&norm).exists() {
+        return Err("文件或文件夹已不存在，可能已被移动或删除".into());
+    }
+    // explorer 的 /select 必须和路径拼成同一个参数：分成两个参数或由 Rust
+    // 自动加引号都会解析失败（带空格的路径尤其明显，表现就是「点了没反应」）
     Command::new("explorer")
-        .args(["/select,", &path])
+        .raw_arg(format!("/select,\"{}\"", norm))
         .spawn()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("无法打开资源管理器：{}", e))?;
     Ok(())
 }
 

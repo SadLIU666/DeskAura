@@ -2475,7 +2475,8 @@
             if (item.is_dir && box.portalPath) {
               navigatePortalSubdir(box, item.path);
             } else if (invoke) {
-              invoke('open_item', { path: item.path });
+              invoke('open_item', { path: item.path })
+                .catch(err => showToast('打开失败：' + (err && err.message ? err.message : err)));
             }
           });
 
@@ -3482,12 +3483,18 @@
 
       // ---- 打开 / 文件类型专属 ----
       if (isBatch) {
-        menuAction(`🚀 批量打开${count}`, () => batchPaths.forEach(p => invoke && invoke('open_item', { path: p })), { hint: 'Enter' });
+        menuAction(`🚀 批量打开${count}`, async () => {
+          let failed = 0;
+          for (const p of batchPaths) {
+            try { await invoke('open_item', { path: p }); } catch (_) { failed++; }
+          }
+          if (failed) showToast(`${failed} 个项目无法打开（可能已被移动或没有关联程序）`);
+        }, { hint: 'Enter' });
       } else {
         if (is('dir')) {
-          menuAction('📂 打开文件夹', () => invoke && invoke('open_item', { path: item.path }), { hint: 'Enter' });
+          menuAction('📂 打开文件夹', () => runBackend('open_item', { path: item.path }), { hint: 'Enter' });
         } else {
-          menuAction(is('media') ? '▶️ 播放 / 打开' : '🚀 打开', () => invoke && invoke('open_item', { path: item.path }), { hint: 'Enter' });
+          menuAction(is('media') ? '▶️ 播放 / 打开' : '🚀 打开', () => runBackend('open_item', { path: item.path }), { hint: 'Enter' });
         }
         if (is('exec')) menuAction('🛡️ 以管理员身份运行', () => runBackend('open_as_admin', { path: item.path }));
         if (is('text')) menuAction('📝 用记事本打开', () => runBackend('open_with_notepad', { path: item.path }));
@@ -3503,7 +3510,7 @@
 
       // ---- 定位 / 剪贴板 ----
       menuSep();
-      menuAction('📍 定位所在文件夹', () => invoke && invoke('reveal_in_explorer', { path: item.path }));
+      menuAction('📍 定位所在文件夹', () => runBackend('reveal_in_explorer', { path: item.path }));
       menuAction(`📋 复制${count}`, () => copyFiles(batchPaths, false), { hint: 'Ctrl+C' });
       menuAction(`✂️ 剪切${count}`, () => copyFiles(batchPaths, true), { hint: 'Ctrl+X' });
       const pasteItem = menuAction(`📄 粘贴到${targetDir ? '当前文件夹' : '桌面'}${fileClipboard.cut ? '（移动）' : ''}`,
