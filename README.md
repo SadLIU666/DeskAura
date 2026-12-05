@@ -4,9 +4,15 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.6.5_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.5/DeskAura_0.6.5_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.6.5_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.5/DeskAura_0.6.5_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.6.6_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.6/DeskAura_0.6.6_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.6.6_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.6/DeskAura_0.6.6_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.6.6 更新内容
+
+- **修复图标尺寸改了没反应**：在 DIY 面板点「小 / 标准 / 大」立即生效并实时重排，不用先点保存；点取消会还原
+- **标题栏按钮收纳**：盒子右上角原来一排 4 个（数量+排序+锁定+外观），现在只留「数量 + ⋯ + 🎨」，排序 / 锁定 / 关闭统一进 ⋯ 菜单，标题能显示更长
+- 数量标签缩小，锁定状态用 ⋯ 的琥珀色标出
 
 ## v0.6.5 更新内容
 

@@ -145,11 +145,13 @@
   .portal-back-btn { background: rgba(56, 189, 248, 0.22); border: 1px solid rgba(56, 189, 248, 0.42); color: #7dd3fc; font-size: 11px; padding: 2px 8px; border-radius: 99px; cursor: pointer; flex-shrink: 0; transition: all 0.18s var(--spring); }
   .portal-back-btn:hover { background: rgba(56, 189, 248, 0.38); color: #fff; transform: scale(1.04); }
   .fence-actions { display: flex; align-items: center; gap: 3px; flex-shrink: 0; }
-  .fence-badge { font-size: 11px; padding: 1px 8px; border-radius: 99px; background: rgba(255, 255, 255, 0.11); border: 1px solid rgba(255, 255, 255, 0.1); color: var(--text-sub); margin-right: 2px; }
+  .fence-badge { font-size: 10px; padding: 0 6px; min-width: 17px; height: 16px; display: inline-flex; align-items: center; justify-content: center; border-radius: 99px; background: rgba(255, 255, 255, 0.11); border: 1px solid rgba(255, 255, 255, 0.1); color: var(--text-sub); }
   .hdr-btn { background: transparent; border: none; color: var(--text-sub); font-size: 12px; width: 24px; height: 24px; border-radius: 99px; cursor: pointer; display: flex; align-items: center; justify-content: center; opacity: 0.74; transition: all 0.18s var(--spring); }
   .fence-box:hover .hdr-btn, .hdr-btn.active { opacity: 1; }
   .hdr-btn:hover { background: rgba(255, 255, 255, 0.16); color: #fff; transform: scale(1.08); }
   .hdr-btn:active { transform: scale(0.92); }
+  .hdr-btn.btn-more { font-size: 15px; line-height: 1; letter-spacing: 0.5px; font-weight: 600; }
+  .hdr-btn.btn-more.locked { color: #fbbf24; opacity: 1; }
 
   .fence-body { position: relative; z-index: 3; padding: 8px 12px 12px; display: grid; overflow-y: auto; flex: 1; align-content: start; }
   .fence-body.widget-body { display: flex; flex-direction: column; gap: 8px; }
@@ -660,6 +662,28 @@
     });
     try { localStorage.setItem('deskaura_gap_schema', String(GAP_SCHEMA_VER)); } catch (_) {}
     if (changed) { try { localStorage.setItem('deskaura_boxes_v2', JSON.stringify(boxes)); } catch (_) {} }
+  })();
+
+  // 渲染异常兜底：出错时把错误写进窗口标题，方便开发时定位（占屏幕看不到界面也能查）
+  window.addEventListener('error', (ev) => {
+    document.title = 'ERR: ' + String(ev.message || ev.error || '').slice(0, 80);
+  });
+  window.addEventListener('unhandledrejection', (ev) => {
+    document.title = 'REJ: ' + String(ev.reason || '').slice(0, 80);
+  });
+
+  // 渲染自检：把首屏渲染结果写进窗口标题（只写一次），开发时窗口不占屏幕也能确认界面正常
+  (function selfCheckTitle() {
+    let done = false;
+    const timer = setInterval(() => {
+      if (done) return;
+      const boxesN = document.querySelectorAll('.fence-box').length;
+      if (!boxesN) return;
+      const iconsN = document.querySelectorAll('.icon-card').length;
+      document.title = `DeskAura OK · ${boxesN} 格 / ${iconsN} 图标`;
+      done = true;
+      clearInterval(timer);
+    }, 500);
   })();
 
   let manualMap = JSON.parse(localStorage.getItem('deskaura_manual_map') || '{}');
@@ -1673,8 +1697,7 @@
             </div>
             <div class="fence-actions">
               <span class="fence-badge">${badgeText}</span>
-              <button class="hdr-btn btn-sort" title="切换排序（当前：${sortLabels[box.sortBy || 'manual']}）">⇅</button>
-              <button class="hdr-btn btn-lock ${box.locked ? 'active' : ''}" title="${box.locked ? '解锁位置' : '锁定位置'}">${box.locked ? '🔒' : '🔓'}</button>
+              <button class="hdr-btn btn-more ${box.locked ? 'locked' : ''}" title="更多：排序 / 锁定 / 关闭">⋯</button>
               <button class="hdr-btn btn-diy" title="DIY 外观与规则">🎨</button>
             </div>
           </div>
@@ -1762,24 +1785,47 @@
           body.appendChild(card);
         });
 
-        el.querySelector('.btn-sort').addEventListener('click', (e) => {
+        // 「⋯」把排序 / 锁定 / 关闭收进一个菜单，标题栏只留一个按钮
+        el.querySelector('.btn-more').addEventListener('click', (e) => {
           e.stopPropagation();
+          const r = e.currentTarget.getBoundingClientRect();
           const cycle = ['manual', 'name', 'ext', 'time'];
           const names = { manual: '手动排序', name: '按名称排序', ext: '按类型排序', time: '按修改时间排序' };
           const next = cycle[(cycle.indexOf(box.sortBy || 'manual') + 1) % cycle.length];
-          box.sortBy = next;
-          saveState();
-          showToast(`「${box.title}」已切换为${names[next]}`);
-          renderDesktop(document.getElementById('search-input').value);
+          ctxMenu.innerHTML = '';
+          menuAction(`⇅ 排序：${names[box.sortBy || 'manual']}（点击切换）`, () => {
+            box.sortBy = next;
+            saveState();
+            showToast(`「${box.title}」已切换为${names[next]}`);
+            renderDesktop(document.getElementById('search-input').value);
+          });
+          menuAction(box.locked ? '🔓 解锁位置' : '🔒 锁定位置', () => {
+            box.locked = !box.locked;
+            saveState();
+            renderDesktop(document.getElementById('search-input').value);
+          });
+          menuSep();
+          menuAction('✕ 关闭此格子', () => {
+            boxes = boxes.filter(b => b.id !== box.id);
+            saveState();
+            syncClipboardBackendState();
+            renderDesktop(document.getElementById('search-input').value);
+            showToast(`已关闭「${box.title}」`);
+          }, true);
+          openMenuAt(r.right - 210, r.bottom + 6);
         });
       }
 
-      el.querySelector('.btn-lock').addEventListener('click', (e) => {
-        e.stopPropagation();
-        box.locked = !box.locked;
-        saveState();
-        renderDesktop(document.getElementById('search-input').value);
-      });
+      // 功能格子（剪贴板/待办等）仍有独立的锁定按钮，这里做空值保护
+      const lockBtn = el.querySelector('.btn-lock');
+      if (lockBtn) {
+        lockBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          box.locked = !box.locked;
+          saveState();
+          renderDesktop(document.getElementById('search-input').value);
+        });
+      }
 
       el.querySelector('.btn-diy').addEventListener('click', (e) => {
         e.stopPropagation();
@@ -2008,8 +2054,27 @@
       selectedIconSize = parseInt(btn.dataset.size);
       document.querySelectorAll('#diy-iconsize .seg-btn').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
+      previewIconSize();
     });
   });
+
+  // 图标尺寸即时预览：点一下就能看到盒子里的图标变大变小，不用等保存
+  function previewIconSize() {
+    if (!editingBoxId) return;
+    const box = boxes.find(b => b.id === editingBoxId);
+    if (box) box.iconSize = selectedIconSize;
+    const el = document.querySelector(`.fence-box[data-id="${editingBoxId}"]`);
+    if (!el) return;
+    el.querySelectorAll('.icon-img, .icon-glyph').forEach(n => {
+      n.style.width = selectedIconSize + 'px';
+      n.style.height = selectedIconSize + 'px';
+      if (n.classList.contains('icon-glyph')) n.style.fontSize = Math.round(selectedIconSize * 0.5) + 'px';
+    });
+    const density = (box && box.density) || 'normal';
+    const padAdd = density === 'compact' ? 12 : density === 'spacious' ? 28 : 18;
+    el.__colWidthLive = selectedIconSize + padAdd;
+    if (typeof el.__applyColumns === 'function') el.__applyColumns();
+  }
   document.querySelectorAll('#diy-density .seg-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       selectedDensity = btn.dataset.density;
@@ -2145,7 +2210,7 @@
 
   function openDiyModal(box = null) {
     editingBoxId = box ? box.id : null;
-    gapBackup = box ? { x: box.gapX, y: box.gapY } : null;
+    gapBackup = box ? { x: box.gapX, y: box.gapY, iconSize: box.iconSize } : null;
     const isFileBox = !box || !box.widgetType || box.widgetType === 'files';
     document.getElementById('portal-row').style.display = isFileBox ? 'flex' : 'none';
     document.getElementById('diy-files-only-wrap').style.display = isFileBox ? 'flex' : 'none';
@@ -2210,6 +2275,7 @@
       if (t) {
         if (gapBackup.x === undefined || gapBackup.x === null) delete t.gapX; else t.gapX = gapBackup.x;
         if (gapBackup.y === undefined || gapBackup.y === null) delete t.gapY; else t.gapY = gapBackup.y;
+        if (gapBackup.iconSize) t.iconSize = gapBackup.iconSize;
       }
     }
     gapBackup = null;

@@ -134,8 +134,17 @@ fn main() {
                 if show_window {
                     let _ = window.set_focus();
                 } else {
-                    let _ = window.minimize();
+                    // 挪到屏幕外的不可见区域：渲染照常跑（可自检），但用户看不见窗口
+                    let _ = window.set_skip_taskbar(true);
+                    let _ = window.set_position(tauri::LogicalPosition::new(-4000.0, -4000.0));
                 }
+                // 给前端打一个预览标记，前端会把渲染结果写进窗口标题，
+                // 这样开发时不用把窗口摆到屏幕上也能确认界面是否正常渲染
+                let w_probe = window.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(1500));
+                    let _ = w_probe.eval("window.__DESKAURA_PREVIEW__ = true;");
+                });
             } else {
                 apply_virtual_screen_bounds(&window);
 
