@@ -195,6 +195,8 @@
   .todo-item.done .todo-chk { background: #34d399; border-color: #34d399; }
   .todo-label { flex: 1; font-size: 12px; line-height: 1.35; word-break: break-all; }
   .todo-item.done .todo-label { text-decoration: line-through; opacity: 0.5; }
+  .todo-due-input { width: 122px; font-size: 11px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16); border-radius: 8px; color: inherit; padding: 2px 6px; outline: none; }
+  .fence-box.drag-over { box-shadow: 0 0 0 2px rgba(56,189,248,0.85), 0 18px 46px rgba(0,0,0,0.55) !important; }
 
   .note-area {
     flex: 1; width: 100%; resize: none;
@@ -573,6 +575,7 @@
           <button class="seg-btn active" data-glass="liquid">✦ 液态深灰玻璃</button>
           <button class="seg-btn" data-glass="crystal">💎 苹果高透折光</button>
           <button class="seg-btn" data-glass="obsidian">🌑 极简磨砂暗夜</button>
+          <button class="seg-btn" data-glass="auto">🌗 跟随系统</button>
         </div>
       </div>
       <div class="form-row-inline"><span>开机自动启动 DeskAura</span><input type="checkbox" id="chk-autostart" /></div>
@@ -602,6 +605,7 @@
 
   <div id="ctx-menu"></div>
 
+<script src="pinyin.js"></script>
 <script>
   const invoke = window.__TAURI__?.core?.invoke;
   const listen = window.__TAURI__?.event?.listen;
@@ -635,6 +639,40 @@
   let autoCollapsePill = localStorage.getItem('deskaura_auto_pill') === '1';
   let glassPreset = localStorage.getItem('deskaura_glass_preset') || 'liquid';
 
+  // ===== 布局视口基准：分辨率 / 缩放比变化时按比例迁移盒子，防止整批跑出屏幕 =====
+  let layoutViewport = { w: window.innerWidth, h: window.innerHeight };
+
+  function clampBoxToViewport(b, vw, vh) {
+    const minVisibleX = 120;
+    b.x = Math.min(Math.max(b.x, -(b.w - minVisibleX)), Math.max(0, vw - minVisibleX));
+    b.y = Math.min(Math.max(b.y, 0), Math.max(0, vh - 60));
+  }
+
+  function rescaleBoxes(from, to) {
+    if (!from || !to || from.w <= 0 || from.h <= 0) return false;
+    if (Math.abs(from.w - to.w) < 2 && Math.abs(from.h - to.h) < 2) return false;
+    const sx = to.w / from.w;
+    const sy = to.h / from.h;
+    boxes.forEach(b => {
+      if (b.edgeDock === 'right') { b.x = Math.max(0, to.w - (b.w || 340)); }
+      else { b.x = Math.round(b.x * sx); }
+      if (b.edgeDock !== 'left' && b.edgeDock !== 'right') b.y = Math.round(b.y * sy);
+      if (b.w > to.w - 40) b.w = Math.max(240, to.w - 80);
+      clampBoxToViewport(b, to.w, to.h);
+    });
+    return true;
+  }
+
+  // 启动时：读取上次记录的视口，按比例迁移并兜底 clamp
+  (function restoreLayoutForViewport() {
+    const cur = { w: window.innerWidth, h: window.innerHeight };
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem('deskaura_layout_viewport') || 'null'); } catch (_) {}
+    if (saved && saved.w > 0 && saved.h > 0) rescaleBoxes(saved, cur);
+    boxes.forEach(b => clampBoxToViewport(b, cur.w, cur.h));
+    layoutViewport = cur;
+  })();
+
   // 功能格子持久化数据
   let clipboardHistory = JSON.parse(localStorage.getItem('deskaura_clip_history') || '[]');
   let todoList = JSON.parse(localStorage.getItem('deskaura_todo_list') || '[{"id":1,"text":"体验 DeskAura 液态玻璃功能格子","done":false}]');
@@ -653,14 +691,28 @@
   let pickedPortalPath = '';
   let renamingTarget = null;
 
+  function resolveGlassPreset(preset) {
+    if (preset !== 'auto') return preset || 'liquid';
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'obsidian' : 'crystal';
+  }
+
   function applyGlassPreset(preset) {
     glassPreset = preset || 'liquid';
+    const applied = resolveGlassPreset(glassPreset);
     document.body.classList.remove('theme-crystal', 'theme-obsidian');
-    if (glassPreset === 'crystal') document.body.classList.add('theme-crystal');
-    else if (glassPreset === 'obsidian') document.body.classList.add('theme-obsidian');
+    if (applied === 'crystal') document.body.classList.add('theme-crystal');
+    else if (applied === 'obsidian') document.body.classList.add('theme-obsidian');
     document.querySelectorAll('#glass-preset-group .seg-btn').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.glass === glassPreset);
     });
+  }
+
+  // 跟随系统深浅色：系统主题变化时自动重算
+  if (window.matchMedia) {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onSchemeChange = () => { if (glassPreset === 'auto') applyGlassPreset('auto'); };
+    if (mq.addEventListener) mq.addEventListener('change', onSchemeChange);
+    else if (mq.addListener) mq.addListener(onSchemeChange);
   }
 
   function showToast(msg, action) {
@@ -687,6 +739,7 @@
     localStorage.setItem('deskaura_hide_desk_icons', hideNativeDeskIcons ? '1' : '0');
     localStorage.setItem('deskaura_auto_pill', autoCollapsePill ? '1' : '0');
     localStorage.setItem('deskaura_glass_preset', glassPreset);
+    localStorage.setItem('deskaura_layout_viewport', JSON.stringify(layoutViewport));
   }
 
   function saveWidgetData() {
@@ -1154,7 +1207,7 @@
         listWrap.innerHTML = '';
         const q = kw.trim().toLowerCase();
         const sorted = [...clipboardHistory].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
-        const shown = q ? sorted.filter(it => it.text.toLowerCase().includes(q)) : sorted;
+        const shown = q ? sorted.filter(it => textMatches(it.text, q)) : sorted;
         badgeEl.textContent = `${clipboardHistory.length}`;
 
         if (shown.length === 0) {
@@ -1278,6 +1331,30 @@
           const lbl = document.createElement('div');
           lbl.className = 'todo-label';
           lbl.textContent = item.text;
+          const dueInput = document.createElement('input');
+          dueInput.type = 'datetime-local';
+          dueInput.className = 'todo-due-input';
+          dueInput.value = item.due || '';
+          dueInput.style.display = 'none';
+          dueInput.addEventListener('click', (e) => e.stopPropagation());
+          dueInput.addEventListener('change', () => {
+            item.due = dueInput.value || null;
+            item.reminded = false;
+            saveWidgetData();
+            renderTodos();
+          });
+          const dueBtn = document.createElement('button');
+          dueBtn.className = 'clip-op-btn';
+          const overdue = item.due && !item.done && new Date(item.due).getTime() <= Date.now();
+          dueBtn.textContent = item.due ? '⏰' : '🕐';
+          dueBtn.title = item.due ? `提醒时间：${String(item.due).replace('T', ' ')}（点击修改）` : '设置提醒时间';
+          dueBtn.style.color = overdue ? '#f87171' : (item.due ? 'rgba(56,189,248,0.95)' : '');
+          dueBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const show = dueInput.style.display === 'none';
+            dueInput.style.display = show ? '' : 'none';
+            if (show) dueInput.focus();
+          });
           const del = document.createElement('button');
           del.className = 'clip-op-btn';
           del.textContent = '✕';
@@ -1288,6 +1365,8 @@
           });
           row.appendChild(chk);
           row.appendChild(lbl);
+          row.appendChild(dueBtn);
+          row.appendChild(dueInput);
           row.appendChild(del);
           listWrap.appendChild(row);
         });
@@ -1415,6 +1494,18 @@
     }
   }
 
+  // 搜索匹配：原文包含 或 拼音首字母包含（q 为纯字母时）
+  function textMatches(text, q) {
+    if (!q) return true;
+    const lower = (text || '').toLowerCase();
+    if (lower.includes(q)) return true;
+    if (/^[a-z]+$/.test(q) && typeof window.daInitials === 'function') {
+      const initials = window.daInitials(text || '').replace(/\s+/g, '');
+      if (initials.includes(q)) return true;
+    }
+    return false;
+  }
+
   function renderDesktop(filterText = '') {
     const stage = document.getElementById('desktop-stage');
     stage.innerHTML = '';
@@ -1422,7 +1513,7 @@
     const q = filterText.trim().toLowerCase();
     const allGroups = classifyDesktopItems(desktopItems);
     const filteredGroups = q
-      ? classifyDesktopItems(desktopItems.filter(i => i.name.toLowerCase().includes(q)))
+      ? classifyDesktopItems(desktopItems.filter(i => textMatches(i.name, q)))
       : allGroups;
 
     boxes.forEach(box => {
@@ -1516,7 +1607,7 @@
         if (box.portalPath) {
           const raw = portalCache[box.id] || [];
           totalCount = raw.length;
-          rawList = q ? raw.filter(i => i.name.toLowerCase().includes(q)) : raw;
+          rawList = q ? raw.filter(i => textMatches(i.name, q)) : raw;
           if (inSubdir) {
             const curSub = navStack[navStack.length - 1];
             const segs = curSub.split('\\').filter(Boolean);
@@ -2345,19 +2436,34 @@
     }
   });
 
+  let resizeTimer = null;
   window.addEventListener('resize', () => {
-    boxes.forEach(b => {
-      if (b.edgeDock === 'right') b.x = Math.max(0, window.innerWidth - (b.w || 340));
-      else if (b.edgeDock === 'left') b.x = 0;
-      else b.x = Math.min(b.x, Math.max(0, window.innerWidth - 120));
-      b.y = Math.min(b.y, Math.max(0, window.innerHeight - 60));
-    });
-    renderDesktop(searchInput.value);
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      const now = { w: window.innerWidth, h: window.innerHeight };
+      if (now.w === layoutViewport.w && now.h === layoutViewport.h) return;
+      const moved = rescaleBoxes(layoutViewport, now);
+      layoutViewport = now;
+      if (moved) {
+        saveState();
+        renderDesktop(searchInput.value);
+      }
+      syncHitRects();
+    }, 260);
   });
 
   async function init() {
     if (invoke) {
-      desktopItems = await invoke('get_desktop_items');
+      const res = await invoke('get_desktop_items', { knownSignature: lastDesktopSignature });
+      if (res && typeof res === 'object' && !Array.isArray(res) && 'items' in res) {
+        if (!res.unchanged) {
+          desktopItems = res.items;
+          lastDesktopSignature = res.signature;
+        }
+        // 未变化时复用内存中的桌面条目，跳过图标数据 IPC 传输
+      } else if (Array.isArray(res)) {
+        desktopItems = res;
+      }
       const portalDirs = [];
       for (const b of boxes) {
         if ((!b.widgetType || b.widgetType === 'files') && b.portalPath) {
@@ -2370,6 +2476,97 @@
     }
     renderDesktop(searchInput.value);
   }
+
+  // 桌面扫描签名缓存（增量：签名未变则不重复传输图标数据）
+  let lastDesktopSignature = null;
+
+  // ===== 拖拽入盒：从资源管理器 / 浏览器把文件拖到盒子 =====
+  let dragHoverBoxId = null;
+
+  function boxAtPoint(x, y) {
+    for (let i = boxes.length - 1; i >= 0; i--) {
+      const b = boxes[i];
+      const w = b.w || 340;
+      const h = b.collapsed ? 42 : (b.h || 300);
+      if (x >= b.x && x <= b.x + w && y >= b.y && y <= b.y + h) return b;
+    }
+    return null;
+  }
+
+  function setDragHover(boxId) {
+    if (dragHoverBoxId === boxId) return;
+    dragHoverBoxId = boxId;
+    document.querySelectorAll('.fence-box.drag-over').forEach(el => el.classList.remove('drag-over'));
+    if (boxId) {
+      const el = document.querySelector(`.fence-box[data-id="${boxId}"]`);
+      if (el) el.classList.add('drag-over');
+    }
+  }
+
+  async function handleDropToBox(box, paths) {
+    if (!box || !Array.isArray(paths) || paths.length === 0) return;
+    if (box.portalPath) {
+      const dir = getActivePortalDir(box);
+      let moved = 0;
+      for (const p of paths) {
+        try {
+          await invoke('move_item_to_folder', { srcPath: p, targetDir: dir });
+          moved++;
+        } catch (_) { /* 同名或权限问题跳过 */ }
+      }
+      await init();
+      showToast(`已移动 ${moved}/${paths.length} 项到「${box.title}」`);
+      return;
+    }
+    paths.forEach(p => { manualMap[p] = box.id; });
+    saveState();
+    renderDesktop(searchInput.value);
+    showToast(`已收纳 ${paths.length} 项到「${box.title}」`);
+  }
+
+  if (window.__TAURI__?.webview?.getCurrentWebview) {
+    try {
+      window.__TAURI__.webview.getCurrentWebview().onDragDropEvent((ev) => {
+        const p = ev.payload || {};
+        const dpr = window.devicePixelRatio || 1;
+        const x = (p.position?.x || 0) / dpr;
+        const y = (p.position?.y || 0) / dpr;
+        if (p.type === 'over' || p.type === 'enter') {
+          const box = boxAtPoint(x, y);
+          setDragHover(box ? box.id : null);
+        } else if (p.type === 'drop') {
+          const box = boxAtPoint(x, y) || boxes.find(b => b.id === dragHoverBoxId) || null;
+          setDragHover(null);
+          handleDropToBox(box, p.paths);
+        } else {
+          setDragHover(null);
+        }
+      });
+    } catch (_) {}
+  }
+
+  // ===== 待办到点提醒（低频轮询 + 系统通知，仅命中未提醒项） =====
+  let lastTodoCheck = 0;
+  setInterval(() => {
+    const now = Date.now();
+    if (now - lastTodoCheck < 18000) return;
+    lastTodoCheck = now;
+    let fired = false;
+    todoList.forEach(t => {
+      if (!t.done && !t.reminded && t.due) {
+        const ts = new Date(t.due).getTime();
+        if (ts && ts <= now) {
+          t.reminded = true;
+          fired = true;
+          if (invoke) invoke('notify_todo', { title: '⏰ DeskAura 待办提醒', body: t.text }).catch(() => {});
+        }
+      }
+    });
+    if (fired) {
+      saveWidgetData();
+      renderDesktop(searchInput.value);
+    }
+  }, 6000);
 
   let lastNativeHidden = hideNativeDeskIcons;
   if (listen) {

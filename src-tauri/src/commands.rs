@@ -259,6 +259,53 @@ pub fn get_app_version(app: tauri::AppHandle) -> String {
     app.package_info().version.to_string()
 }
 
+#[tauri::command]
+pub async fn check_update(app: tauri::AppHandle) -> Result<crate::models::UpdateInfo, String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let current = app.package_info().version.to_string();
+    let updater = app.updater().map_err(|e| e.to_string())?;
+    let found = updater.check().await.map_err(|e| e.to_string())?;
+    match found {
+        Some(u) => Ok(crate::models::UpdateInfo {
+            available: true,
+            current_version: current,
+            new_version: Some(u.version.clone()),
+            notes: u.body.clone(),
+        }),
+        None => Ok(crate::models::UpdateInfo {
+            available: false,
+            current_version: current,
+            new_version: None,
+            notes: None,
+        }),
+    }
+}
+
+#[tauri::command]
+pub async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let updater = app.updater().map_err(|e| e.to_string())?;
+    if let Some(update) = updater.check().await.map_err(|e| e.to_string())? {
+        update
+            .download_and_install(|_downloaded, _total| {}, || {})
+            .await
+            .map_err(|e| e.to_string())?;
+        app.restart();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn notify_todo(app: tauri::AppHandle, title: String, body: String) -> Result<(), String> {
+    use tauri_plugin_notification::NotificationExt;
+    app.notification()
+        .builder()
+        .title(title)
+        .body(body)
+        .show()
+        .map_err(|e| e.to_string())
+}
+
 fn scan_directories(dirs_to_scan: Vec<PathBuf>, state: &State<AppState>) -> Vec<DesktopItem> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -356,7 +403,7 @@ fn scan_directories(dirs_to_scan: Vec<PathBuf>, state: &State<AppState>) -> Vec<
                     },
                 );
             }
-            save_disk_cache_async(state.cache_file.clone(), (*cache).clone());
+            save_disk_cache_async(state.cache_file.clone(), &cache);
         }
     }
 
@@ -376,9 +423,28 @@ fn scan_directories(dirs_to_scan: Vec<PathBuf>, state: &State<AppState>) -> Vec<
         .collect()
 }
 
+fn scan_signature(items: &[DesktopItem]) -> String {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    for it in items {
+        it.path.hash(&mut h);
+        it.modified.hash(&mut h);
+        it.is_dir.hash(&mut h);
+    }
+    format!("{:x}", h.finish())
+}
+
 #[tauri::command]
-pub fn get_desktop_items(state: State<AppState>) -> Vec<DesktopItem> {
-    scan_directories(desktop_scan_paths(), &state)
+pub fn get_desktop_items(known_signature: Option<String>, state: State<AppState>) -> crate::models::ScanResult {
+    let mut items = scan_directories(desktop_scan_paths(), &state);
+    // 固定顺序，避免 read_dir 顺序抖动导致签名/渲染抖动
+    items.sort_by(|a, b| a.path.cmp(&b.path));
+    let sig = scan_signature(&items);
+    if known_signature.as_deref() == Some(sig.as_str()) {
+        return crate::models::ScanResult { items: Vec::new(), signature: sig, unchanged: true };
+    }
+    crate::models::ScanResult { items, signature: sig, unchanged: false }
 }
 
 #[tauri::command]

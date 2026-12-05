@@ -16,3 +16,6 @@ Thumbs.db
 *.log
 *.tmp
 icon_cache_v1.json
+
+# updater 签名私钥
+.tauri/

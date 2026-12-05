@@ -84,6 +84,8 @@ fn main() {
     let auto_enabled = Arc::new(AtomicBool::new(true));
 
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState {
             rects: hit_rects,
             is_interacting,
@@ -321,6 +323,9 @@ fn main() {
             commands::set_auto_organize,
             commands::get_auto_organize,
             commands::get_app_version,
+            commands::check_update,
+            commands::install_update,
+            commands::notify_todo,
             commands::quit_app
         ])
         .build(tauri::generate_context!())

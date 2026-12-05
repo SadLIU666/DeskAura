@@ -30,6 +30,21 @@ pub struct IconCacheEntry {
     pub modified: u64,
 }
 
+#[derive(Serialize)]
+pub struct ScanResult {
+    pub items: Vec<DesktopItem>,
+    pub signature: String,
+    pub unchanged: bool,
+}
+
+#[derive(Serialize)]
+pub struct UpdateInfo {
+    pub available: bool,
+    pub current_version: String,
+    pub new_version: Option<String>,
+    pub notes: Option<String>,
+}
+
 pub struct AppState {
     pub rects: Arc<Mutex<Vec<HitRect>>>,
     pub is_interacting: Arc<AtomicBool>,

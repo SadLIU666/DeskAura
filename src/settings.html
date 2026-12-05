@@ -217,6 +217,7 @@
             <option value="liquid">液态玻璃</option>
             <option value="crystal">水晶</option>
             <option value="obsidian">曜石</option>
+            <option value="auto">跟随系统</option>
           </select>
         </div>
       </div>
@@ -619,8 +620,28 @@
     document.getElementById('btn-github').addEventListener('click', () => {
       if (invoke) invoke('open_item', { path: 'https://github.com/SadLIU666/DeskAura' }).catch(() => {});
     });
-    document.getElementById('btn-update').addEventListener('click', () => {
-      if (invoke) invoke('open_item', { path: 'https://github.com/SadLIU666/DeskAura/releases/latest' }).catch(() => {});
+    document.getElementById('btn-update').addEventListener('click', async () => {
+      const btn = document.getElementById('btn-update');
+      if (!invoke) return;
+      btn.disabled = true; btn.textContent = '检查中…';
+      try {
+        const info = await invoke('check_update');
+        if (!info.available) {
+          showToast('当前已是最新版本 v' + info.current_version);
+        } else {
+          const ok = window.confirm(
+            '发现新版本 v' + info.new_version + '（当前 v' + info.current_version + '）\n\n是否现在下载并安装？安装完成后 DeskAura 会自动重启。'
+          );
+          if (ok) {
+            showToast('正在下载更新，请稍候…');
+            await invoke('install_update');
+          }
+        }
+      } catch (e) {
+        showToast('检查更新失败：' + e + '（请确认网络可访问 GitHub）');
+      } finally {
+        btn.disabled = false; btn.textContent = '检查';
+      }
     });
     loadVersion();
 
