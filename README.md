@@ -4,9 +4,17 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.6_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.6/DeskAura_0.7.6_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.6_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.6/DeskAura_0.7.6_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.7_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.7/DeskAura_0.7.7_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.7_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.7/DeskAura_0.7.7_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.7 更新内容（贴边收起不再“点不出来”）
+
+- **修复长条盒子拖到右侧被吸走**：原来只要盒子坐标被拖拽限位夹到屏幕边缘就判定贴边，宽盒子往右一拖必中，收起后只剩一条缝。现在必须把光标真正推到屏幕边缘（距边 10px 内）才算有意贴边
+- **长条盒子不再自动收起**：宽度超过视口 42%（且至少 380px）的盒子贴靠边缘时保持完整可见，不会被收成一条摸不到的窄缝
+- **抓取条从 14px 加宽到 34px**：收起态显示半透明高亮的抓取条与滑出方向箭头，鼠标靠近即可唤出；点一下是展开，按住才拖动，不会“点了又缩回去”
+- **修复抓取条“看得见点不到”**：命中区改为按盒子数据模型计算，不再用 `getBoundingClientRect()`。`transform` 有 0.26s 过渡，途中量到的坐标停在半路，会让命中区留在屏幕中间
+- **三条兜底出口**：盒子「⋯」菜单新增「📌 取消贴边（拉回桌面）」；顶部「整理」会把所有贴边盒子一并拉回并排好；盒子宽度新增视口上限，再长也长不过屏幕
 
 ## v0.7.6 更新内容（液态玻璃与边界防重叠）
 
