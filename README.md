@@ -4,9 +4,14 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.0_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.0/DeskAura_0.7.0_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.0_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.0/DeskAura_0.7.0_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.1_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.1/DeskAura_0.7.1_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.1_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.1/DeskAura_0.7.1_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.1 更新内容
+
+- **修复图标尺寸「预览正常、保存后变大」**：图标尺寸由 36/44/56 三档按钮改成 24~80px 连续滑杆，实时显示数值；预览与保存统一用同一套列宽公式，并修复切换排列密度后预览用旧密度、保存用新密度导致的布局不一致
+- **标题栏收敛美化**：文件盒与功能盒的右上角按钮统一收成单个「⋯」，数量徽标移到标题旁边；排序 / 锁定 / 外观 / 关闭全部收进「⋯」菜单，标题栏不再是一长条
 
 ## v0.7.0 更新内容
 

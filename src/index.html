@@ -146,6 +146,7 @@
   .portal-back-btn:hover { background: rgba(56, 189, 248, 0.38); color: #fff; transform: scale(1.04); }
   .fence-actions { display: flex; align-items: center; gap: 3px; flex-shrink: 0; }
   .fence-badge { font-size: 10px; padding: 0 6px; min-width: 17px; height: 16px; display: inline-flex; align-items: center; justify-content: center; border-radius: 99px; background: rgba(255, 255, 255, 0.11); border: 1px solid rgba(255, 255, 255, 0.1); color: var(--text-sub); }
+  .fence-badge-inline { margin-left: 2px; flex-shrink: 0; opacity: 0.82; letter-spacing: 0.2px; }
   .hdr-btn { background: transparent; border: none; color: var(--text-sub); font-size: 12px; width: 24px; height: 24px; border-radius: 99px; cursor: pointer; display: flex; align-items: center; justify-content: center; opacity: 0.74; transition: all 0.18s var(--spring); }
   .fence-box:hover .hdr-btn, .hdr-btn.active { opacity: 1; }
   .hdr-btn:hover { background: rgba(255, 255, 255, 0.16); color: #fff; transform: scale(1.08); }
@@ -524,12 +525,8 @@
       </div>
       <div class="form-row" id="diy-files-only-wrap">
         <div class="form-row" style="margin-bottom:6px;">
-          <label>图标尺寸</label>
-          <div class="seg-group" id="diy-iconsize">
-            <button class="seg-btn" data-size="36">小 (36px)</button>
-            <button class="seg-btn active" data-size="44">标准 (44px)</button>
-            <button class="seg-btn" data-size="56">大 (56px)</button>
-          </div>
+          <div class="form-row-inline"><span>图标尺寸</span><span id="val-iconsize">44px</span></div>
+          <input type="range" id="diy-iconsize" min="24" max="80" step="2" value="44" />
         </div>
         <div class="form-row" style="margin-bottom:6px;">
           <label>网格排列密度</label>
@@ -1650,12 +1647,10 @@
               <span class="tint-dot" style="background:${dotColor}; color:${dotColor}; filter:brightness(1.35);"></span>
               <span>${box.icon || '🧩'}</span>
               <span class="fence-title-text">${box.title}</span>
+              <span class="fence-badge fence-badge-inline">组件</span>
             </div>
             <div class="fence-actions">
-              <span class="fence-badge">组件</span>
-              <button class="hdr-btn btn-lock ${box.locked ? 'active' : ''}" title="${box.locked ? '解锁位置' : '锁定位置'}">${box.locked ? '🔒' : '🔓'}</button>
-              <button class="hdr-btn btn-diy" title="外观设置">🎨</button>
-              <button class="hdr-btn btn-close-widget" title="关闭此功能格子（数据保留）">✕</button>
+              <button class="hdr-btn btn-more ${box.locked ? 'locked' : ''}" title="更多：锁定 / 外观 / 关闭">⋯</button>
             </div>
           </div>
           <div class="fence-body"></div>
@@ -1667,13 +1662,25 @@
         }, { passive: true });
         renderWidgetContent(box, el, body, badgeEl);
 
-        el.querySelector('.btn-close-widget').addEventListener('click', (e) => {
+        el.querySelector('.btn-more').addEventListener('click', (e) => {
           e.stopPropagation();
-          boxes = boxes.filter(b => b.id !== box.id);
-          saveState();
-          syncClipboardBackendState();
-          renderDesktop(document.getElementById('search-input').value);
-          showToast(`已关闭「${box.title}」，可在设置中随时重新开启`);
+          const r = e.currentTarget.getBoundingClientRect();
+          ctxMenu.innerHTML = '';
+          menuAction(box.locked ? '🔓 解锁位置' : '🔒 锁定位置', () => {
+            box.locked = !box.locked;
+            saveState();
+            renderDesktop(document.getElementById('search-input').value);
+          });
+          menuAction('🎨 外观设置', () => openDiyModal(box));
+          menuSep();
+          menuAction('✕ 关闭此格子', () => {
+            boxes = boxes.filter(b => b.id !== box.id);
+            saveState();
+            syncClipboardBackendState();
+            renderDesktop(document.getElementById('search-input').value);
+            showToast(`已关闭「${box.title}」，可在设置中随时重新开启`);
+          }, true);
+          openMenuAt(r.right - 210, r.bottom + 6);
         });
       } else {
         let rawList = [];
@@ -1720,11 +1727,10 @@
               ${inSubdir ? '<button class="portal-back-btn" title="返回上一级目录">‹ 返回</button>' : `<span>${box.icon || '📁'}</span>`}
               <span class="fence-title-text" title="${displayTitle}">${displayTitle}</span>
               ${box.portalPath && !inSubdir ? '<span style="font-size:10px;opacity:0.65;flex-shrink:0;">[传送门]</span>' : ''}
+              <span class="fence-badge fence-badge-inline">${badgeText}</span>
             </div>
             <div class="fence-actions">
-              <span class="fence-badge">${badgeText}</span>
-              <button class="hdr-btn btn-more ${box.locked ? 'locked' : ''}" title="更多：排序 / 锁定 / 关闭">⋯</button>
-              <button class="hdr-btn btn-diy" title="DIY 外观与规则">🎨</button>
+              <button class="hdr-btn btn-more ${box.locked ? 'locked' : ''}" title="更多：排序 / 外观 / 锁定 / 关闭">⋯</button>
             </div>
           </div>
           <div class="fence-body" style="grid-template-columns: repeat(auto-fill, minmax(min(${colWidth}px, calc(50% - ${gapX}px)), 1fr)); column-gap:${gapX}px; row-gap:${gapY}px;"></div>
@@ -1830,6 +1836,7 @@
             saveState();
             renderDesktop(document.getElementById('search-input').value);
           });
+          menuAction('🎨 外观设置', () => openDiyModal(box));
           menuSep();
           menuAction('✕ 关闭此格子', () => {
             boxes = boxes.filter(b => b.id !== box.id);
@@ -1842,21 +1849,7 @@
         });
       }
 
-      // 功能格子（剪贴板/待办等）仍有独立的锁定按钮，这里做空值保护
-      const lockBtn = el.querySelector('.btn-lock');
-      if (lockBtn) {
-        lockBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          box.locked = !box.locked;
-          saveState();
-          renderDesktop(document.getElementById('search-input').value);
-        });
-      }
-
-      el.querySelector('.btn-diy').addEventListener('click', (e) => {
-        e.stopPropagation();
-        openDiyModal(box);
-      });
+      // 锁定 / 外观 / 关闭已统一收进「⋯」菜单，标题栏不再有独立按钮
 
       const header = el.querySelector('.fence-header');
       header.addEventListener('dblclick', (e) => {
@@ -2075,16 +2068,18 @@
     selectedColor = DEFAULT_GLASS_COLOR; customColorPicker.value = DEFAULT_GLASS_COLOR;
     document.getElementById('diy-opacity').value = 50; document.getElementById('val-opacity').textContent = '50%'; renderSwatches();
   });
-  document.querySelectorAll('#diy-iconsize .seg-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      selectedIconSize = parseInt(btn.dataset.size);
-      document.querySelectorAll('#diy-iconsize .seg-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
+  // 图标尺寸滑杆：拖动即时预览，保存后与预览完全一致
+  const iconsizeSlider = document.getElementById('diy-iconsize');
+  const valIconSize = document.getElementById('val-iconsize');
+  if (iconsizeSlider) {
+    iconsizeSlider.addEventListener('input', () => {
+      selectedIconSize = parseInt(iconsizeSlider.value) || 44;
+      if (valIconSize) valIconSize.textContent = selectedIconSize + 'px';
       previewIconSize();
     });
-  });
+  }
 
-  // 图标尺寸即时预览：点一下就能看到盒子里的图标变大变小，不用等保存
+  // 图标尺寸即时预览：改的是盒子真实 iconSize 与列宽，和保存后渲染用同一套公式
   function previewIconSize() {
     if (!editingBoxId) return;
     const box = boxes.find(b => b.id === editingBoxId);
@@ -2096,8 +2091,8 @@
       n.style.height = selectedIconSize + 'px';
       if (n.classList.contains('icon-glyph')) n.style.fontSize = Math.round(selectedIconSize * 0.5) + 'px';
     });
-    const density = (box && box.density) || 'normal';
-    const padAdd = density === 'compact' ? 12 : density === 'spacious' ? 28 : 18;
+    // 密度用面板当前选中的 selectedDensity，与保存后 renderDesktop 完全一致
+    const padAdd = selectedDensity === 'compact' ? 12 : selectedDensity === 'spacious' ? 28 : 18;
     el.__colWidthLive = selectedIconSize + padAdd;
     if (typeof el.__applyColumns === 'function') el.__applyColumns();
   }
@@ -2109,7 +2104,11 @@
       // 切换密度时把间距带到位，之后还能用间距滑杆微调
       const p = GAP_PRESETS[selectedDensity] || GAP_PRESETS.normal;
       setGapValues(p.x, p.y);
+      // 同步盒子的密度，保证图标列宽(依赖密度)预览与保存一致
+      const box = boxes.find(b => b.id === editingBoxId);
+      if (box) box.density = selectedDensity;
       previewGaps();
+      previewIconSize();
     });
   });
 
@@ -2254,8 +2253,11 @@
     document.getElementById('diy-opacity').value = op; document.getElementById('val-opacity').textContent = op + '%';
     const rad = box?.radius ?? 18;
     document.getElementById('diy-radius').value = rad; document.getElementById('val-radius').textContent = rad + 'px';
-    selectedIconSize = box?.iconSize || 44;
-    document.querySelectorAll('#diy-iconsize .seg-btn').forEach(b => b.classList.toggle('active', parseInt(b.dataset.size) === selectedIconSize));
+    selectedIconSize = Math.max(24, Math.min(80, Number(box?.iconSize) || 44));
+    const iconsizeSliderEl = document.getElementById('diy-iconsize');
+    if (iconsizeSliderEl) iconsizeSliderEl.value = selectedIconSize;
+    const valIconSizeEl = document.getElementById('val-iconsize');
+    if (valIconSizeEl) valIconSizeEl.textContent = selectedIconSize + 'px';
     selectedDensity = box?.density || 'normal';
     document.querySelectorAll('#diy-density .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.density === selectedDensity));
     const gapPreset = GAP_PRESETS[selectedDensity] || GAP_PRESETS.normal;
