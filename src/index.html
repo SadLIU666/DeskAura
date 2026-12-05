@@ -2694,12 +2694,25 @@
     if (searchInput.value) { searchInput.value = ''; renderDesktop(''); }
     syncSearchTextState();
     syncHitRects();
+    // 通过热键呼出搜索时会临时升到顶层，收起搜索后要退回桌面层，
+    // 否则窗口一直停在前台挡住其它程序
+    if (isPeeking && !modalOpen) {
+      isPeeking = false;
+      document.body.classList.remove('peek-active');
+      if (invoke) invoke('set_peek_mode', { peek: false }).catch(() => {});
+    }
   }
   // 有内容时才显示「清空」按钮，空的时候让输入框显得更干净
   function syncSearchTextState() {
     searchBar.classList.toggle('has-text', searchInput.value.length > 0);
   }
-  function toggleSearch() { if (searchBar.classList.contains('active')) hideSearch(); else showSearch(true); }
+  // 搜索热键：已显示且已聚焦时再按一次就收起，否则呼出并聚焦
+  function toggleSearch() {
+    const visible = searchBar.classList.contains('active');
+    const focused = document.activeElement === searchInput;
+    if (visible && focused) { hideSearch(); return; }
+    showSearch(true);
+  }
   searchBar.addEventListener('mousedown', () => { if (invoke) invoke('focus_window'); setTimeout(() => searchInput.focus(), 10); });
   document.getElementById('btn-close-search').addEventListener('click', (e) => { e.stopPropagation(); hideSearch(); });
 
@@ -2732,10 +2745,10 @@
   document.getElementById('btn-refresh').addEventListener('click', async () => { if (invoke) await invoke('clear_icon_cache'); await init(); showToast('已清理缓存并刷新全部图标'); });
   document.getElementById('btn-quit').addEventListener('click', () => invoke && invoke('quit_app'));
 
+  // 注意：Alt+F / Alt+H 这类全局热键只在 Rust 侧注册一次，
+  // 这里绝不能再处理一遍，否则按一下会触发两次（开→关），表现为「按了没反应」
   window.addEventListener('keydown', (e) => {
-    if (e.altKey && e.key.toLowerCase() === 'f') toggleSearch();
-    else if (e.altKey && e.key.toLowerCase() === 'h') toggleVisibility();
-    else if (e.key === 'Escape') {
+    if (e.key === 'Escape') {
       if (modalOpen) closeModal();
       else if (selectedPaths.size > 0) clearSelection();
       else if (isPeeking) { if (invoke) invoke('set_peek_mode', { peek: false }); setPeekUI(false); }
@@ -2951,11 +2964,22 @@
     }
 
     listen('peek-state', (ev) => setPeekUI(!!ev.payload));
-    listen('global-search', () => { setPeekUI(true); stage.classList.remove('hidden-mode'); showSearch(true); });
+    listen('global-search', () => { setPeekUI(true); stage.classList.remove('hidden-mode'); toggleSearch(); });
     listen('hotkeys-status', (ev) => {
       const s = ev.payload || {};
       const labels = { peek: '顶层呼出', search: '全局搜索', boxes: '显隐盒子' };
       if (s.config) applyHotkeyHints(s.config);
+      const fb = Array.isArray(s.fallbacks) ? s.fallbacks : [];
+      if (fb.length) {
+        // 同一个避让结果只提示一次，避免每次启动都弹
+        try {
+          const stamp = JSON.stringify(fb);
+          if (localStorage.getItem('deskaura_hk_fb') !== stamp) {
+            localStorage.setItem('deskaura_hk_fb', stamp);
+            showToast('⚠ ' + fb.map(([a, c]) => `${labels[a] || a} 被占用，已改用 ${c}`).join('；'));
+          }
+        } catch (_) {}
+      }
       const failed = Array.isArray(s.failed) ? s.failed : [];
       if (failed.length) {
         showToast('⚠ 快捷键注册失败：' + failed.map(a => labels[a] || a).join(' / ') + '，可在设置中换一个');

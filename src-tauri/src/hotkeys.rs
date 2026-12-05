@@ -164,33 +164,143 @@ fn unregister_all() {
     }
 }
 
-/// 注册一组热键，返回注册失败的 action 名（被其他程序占用 / 格式非法）
-fn apply_bindings(map: &HotkeyMap) -> Vec<String> {
+/// 规范化显示形式："CTRL+ALT+SPACE" → "Ctrl+Alt+Space"（界面/配置里更好读）
+fn pretty_combo(combo: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for part in combo.split('+').map(|p| p.trim()).filter(|p| !p.is_empty()) {
+        let up = part.to_ascii_uppercase();
+        let pretty = match up.as_str() {
+            "CTRL" => "Ctrl".to_string(),
+            "ALT" => "Alt".to_string(),
+            "SHIFT" => "Shift".to_string(),
+            "WIN" | "META" | "SUPER" => "Win".to_string(),
+            "SPACE" => "Space".to_string(),
+            "TAB" => "Tab".to_string(),
+            "ENTER" | "RETURN" => "Enter".to_string(),
+            "ESC" | "ESCAPE" => "Esc".to_string(),
+            "BACKSPACE" => "Backspace".to_string(),
+            "DELETE" | "DEL" => "Delete".to_string(),
+            "INSERT" | "INS" => "Insert".to_string(),
+            "HOME" => "Home".to_string(),
+            "END" => "End".to_string(),
+            "PAGEUP" | "PGUP" => "PageUp".to_string(),
+            "PAGEDOWN" | "PGDN" => "PageDown".to_string(),
+            "UP" => "Up".to_string(),
+            "DOWN" => "Down".to_string(),
+            "LEFT" => "Left".to_string(),
+            "RIGHT" => "Right".to_string(),
+            _ => {
+                if up.len() == 1 {
+                    up
+                } else if up.starts_with('F') && up[1..].parse::<u32>().is_ok() {
+                    up
+                } else {
+                    part.to_string()
+                }
+            }
+        };
+        out.push(pretty);
+    }
+    out.join("+")
+}
+
+/// 某个组合被占用时的备选顺序：原组合 → 加 Ctrl → 加 Ctrl+Alt → 加 Ctrl+Shift。
+/// 例如 Alt+Space 常被外壳 / 输入法占用，会自动退到 Ctrl+Alt+Space。
+fn combo_candidates(base: &str) -> Vec<String> {
+    let up = base.to_ascii_uppercase();
+    let parts: Vec<String> = up
+        .split('+')
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty())
+        .collect();
+    let mut out = vec![base.to_string()];
+    if parts.len() < 2 {
+        return out;
+    }
+    let key = parts.last().cloned().unwrap_or_default();
+    let mods: Vec<String> = parts[..parts.len() - 1].to_vec();
+    let has = |m: &str| mods.iter().any(|x| x == m);
+    let build = |prefix: &[&str]| -> String {
+        let mut v: Vec<String> = prefix.iter().map(|x| x.to_string()).collect();
+        for m in ["CTRL", "ALT", "SHIFT"] {
+            if has(m) && !v.iter().any(|x| x == m) {
+                v.push(m.to_string());
+            }
+        }
+        v.push(key.clone());
+        v.join("+")
+    };
+    if !has("CTRL") {
+        out.push(build(&["CTRL"]));
+    }
+    out.push(build(&["CTRL", "ALT"]));
+    if !has("CTRL") {
+        out.push(build(&["CTRL", "SHIFT"]));
+    }
+    out.dedup();
+    out
+}
+
+/// 注册结果：失败的 action、实际生效的配置、发生避让的 (action, 新组合)
+pub struct ApplyResult {
+    pub failed: Vec<String>,
+    pub effective: HotkeyMap,
+    pub fallbacks: Vec<(String, String)>,
+}
+
+/// 注册一组热键。被别的程序占用时自动换一个能用的组合（并记录避让结果）
+fn apply_bindings(map: &HotkeyMap) -> ApplyResult {
     let mut failed = Vec::new();
+    let mut effective = map.clone();
+    let mut fallbacks = Vec::new();
     let items = [
-        (ID_PEEK, "peek", &map.peek),
-        (ID_SEARCH, "search", &map.search),
-        (ID_BOXES, "boxes", &map.boxes),
+        (ID_PEEK, "peek", map.peek.clone()),
+        (ID_SEARCH, "search", map.search.clone()),
+        (ID_BOXES, "boxes", map.boxes.clone()),
     ];
     for (id, action, combo) in items {
         if combo.trim().is_empty() {
             continue; // 留空 = 禁用该热键
         }
-        match parse_combo(combo) {
-            Some((mods, vk)) => {
-                let ok = unsafe { RegisterHotKey(HWND::default(), id, HOT_KEY_MODIFIERS(mods), vk) };
-                if ok.is_err() {
-                    failed.push(action.to_string());
+        let mut chosen: Option<String> = None;
+        for cand in combo_candidates(&combo) {
+            match parse_combo(&cand) {
+                Some((mods, vk)) => {
+                    let ok =
+                        unsafe { RegisterHotKey(HWND::default(), id, HOT_KEY_MODIFIERS(mods), vk) };
+                    if ok.is_ok() {
+                        chosen = Some(cand);
+                        break;
+                    }
+                }
+                None => {}
+            }
+        }
+        match chosen {
+            Some(c) => {
+                let pretty = pretty_combo(&c);
+                if !c.eq_ignore_ascii_case(&combo) {
+                    fallbacks.push((action.to_string(), pretty.clone()));
+                }
+                match action {
+                    "peek" => effective.peek = pretty,
+                    "search" => effective.search = pretty,
+                    "boxes" => effective.boxes = pretty,
+                    _ => {}
                 }
             }
             None => failed.push(action.to_string()),
         }
     }
-    failed
+    ApplyResult {
+        failed,
+        effective,
+        fallbacks,
+    }
 }
 
 enum HotkeyCmd {
-    Apply(HotkeyMap, Sender<Vec<String>>),
+    Apply(HotkeyMap, Sender<ApplyResult>),
 }
 
 static CMD_TX: OnceLock<Sender<HotkeyCmd>> = OnceLock::new();
@@ -208,10 +318,18 @@ pub fn spawn_hotkey_layer(
         HOTKEY_TID.store(GetCurrentThreadId(), Ordering::SeqCst);
 
         let initial = load_config();
-        let failed = apply_bindings(&initial);
+        let res = apply_bindings(&initial);
+        if res.effective != initial {
+            // 记录实际生效的组合，下次启动直接用它，避免每次都重新探测
+            let _ = save_config(&res.effective);
+        }
         let _ = app.emit(
             "hotkeys-status",
-            json!({ "failed": failed, "config": initial }),
+            json!({
+                "failed": res.failed,
+                "config": res.effective,
+                "fallbacks": res.fallbacks,
+            }),
         );
 
         let mut msg = MSG::default();
@@ -244,8 +362,16 @@ pub fn spawn_hotkey_layer(
                     match cmd {
                         HotkeyCmd::Apply(map, reply) => {
                             unregister_all();
-                            let failed = apply_bindings(&map);
-                            let _ = reply.send(failed);
+                            let res = apply_bindings(&map);
+                            let _ = app.emit(
+                                "hotkeys-status",
+                                json!({
+                                    "failed": res.failed,
+                                    "config": res.effective,
+                                    "fallbacks": res.fallbacks,
+                                }),
+                            );
+                            let _ = reply.send(res);
                         }
                     }
                 }
@@ -256,7 +382,7 @@ pub fn spawn_hotkey_layer(
 
 /// 让热键线程按新配置重新注册（同步等待结果，最多 3 秒）
 fn request_apply(map: HotkeyMap) -> Result<Vec<String>, String> {
-    let (reply_tx, reply_rx) = mpsc::channel::<Vec<String>>();
+    let (reply_tx, reply_rx) = mpsc::channel::<ApplyResult>();
     let sender = CMD_TX
         .get()
         .ok_or_else(|| "热键线程尚未就绪".to_string())?;
@@ -270,9 +396,12 @@ fn request_apply(map: HotkeyMap) -> Result<Vec<String>, String> {
     unsafe {
         let _ = PostThreadMessageW(tid, WM_APPLY_HOTKEYS, WPARAM(0), LPARAM(0));
     }
-    reply_rx
+    let res = reply_rx
         .recv_timeout(Duration::from_secs(3))
-        .map_err(|_| "热键重新注册超时".to_string())
+        .map_err(|_| "热键重新注册超时".to_string())?;
+    // 避让后的组合写回配置，保证下次启动与界面显示一致
+    let _ = save_config(&res.effective);
+    Ok(res.failed)
 }
 
 #[tauri::command]

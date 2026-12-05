@@ -4,9 +4,17 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.6.8_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.8/DeskAura_0.6.8_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.6.8_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.8/DeskAura_0.6.8_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.6.9_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.9/DeskAura_0.6.9_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.6.9_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.9/DeskAura_0.6.9_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.6.9 更新内容
+
+- **修复快捷键全部失灵**：`Alt+Space`、`Alt+H` 在这台机器上已被其它程序占用（RegisterHotKey 返回 1409），注册失败但界面没有任何提示，等于三个热键废掉两个。现在注册失败会自动换一个可用组合（`Alt+Space → Ctrl+Alt+Space`、`Alt+H → Ctrl+Alt+H`），并把**实际生效的组合**写回配置与设置页
+- **修复按一次等于没按**：前端窗口内还重复处理了一遍 `Alt+F` / `Alt+H`，与全局热键叠加触发两次（开→关），表现为「按了没反应」。现在只由 Rust 侧注册一次
+- **全局搜索可开可关**：已显示且聚焦时再按一次收起，收起后自动退出顶层模式，窗口退回桌面层（不再一直挡在其它程序前）
+- **修复设置页大面积失效**：设置页用 Tauri v1 的 `window.__TAURI__.invoke` 取 API，v2 下是 `undefined`，导致快捷键读写、开机自启、隐藏原图标、剪贴板监听等开关全部静默无效。已改为 v2 的 `__TAURI__.core.invoke`
+- 热键冲突提示只弹一次，组合键显示规范化为 `Ctrl+Alt+Space` 这种可读形式
 
 ## v0.6.8 更新内容
 

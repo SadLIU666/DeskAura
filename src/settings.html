@@ -444,7 +444,12 @@
   <div id="toast"></div>
 
   <script>
-    const { invoke, listen } = window.__TAURI__ || {};
+    // Tauri v2 里 invoke 在 window.__TAURI__.core 下（v1 才是顶层），
+    // 之前直接解构顶层导致设置页所有 invoke 都是 undefined：
+    // 快捷键读写、开机自启、隐藏原图标、剪贴板监听等全部静默失效
+    const __T = window.__TAURI__ || {};
+    const invoke = (__T.core && __T.core.invoke) || __T.invoke || null;
+    const listen = (__T.event && __T.event.listen) || __T.listen || null;
     const { getCurrentWindow } = window.__TAURI__?.window || {};
 
     // ===== 标题栏 =====
@@ -710,6 +715,10 @@
           renderHotkeyButtons();
         }
         setHotkeyStatus(Array.isArray(s.failed) ? s.failed : []);
+        const fb = Array.isArray(s.fallbacks) ? s.fallbacks : [];
+        if (fb.length) {
+          showToast(fb.map(([a, c]) => `${HK_LABELS[a] || a} 原组合被占用，已改用 ${c}`).join('；'));
+        }
       });
     }
 
