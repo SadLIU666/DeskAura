@@ -126,7 +126,16 @@ fn main() {
                 let _ = window.set_size(tauri::LogicalSize::new(1000.0, 720.0));
                 let _ = window.set_position(tauri::LogicalPosition::new(180.0, 90.0));
                 let _ = window.set_title("DeskAura 预览（不影响桌面）");
-                let _ = window.set_focus();
+                // 默认「安静启动」：不抢焦点、直接最小化，屏幕中间不会弹出任何东西，
+                // 只在任务栏留一个条目；需要肉眼看界面时再设 DESKAURA_PREVIEW_SHOW=1
+                let show_window = std::env::var("DESKAURA_PREVIEW_SHOW")
+                    .map(|v| v != "0" && !v.is_empty())
+                    .unwrap_or(false);
+                if show_window {
+                    let _ = window.set_focus();
+                } else {
+                    let _ = window.minimize();
+                }
             } else {
                 apply_virtual_screen_bounds(&window);
 
