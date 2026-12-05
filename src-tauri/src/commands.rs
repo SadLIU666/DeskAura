@@ -187,6 +187,13 @@ pub fn update_hit_rects(rects: Vec<HitRect>, state: State<AppState>) {
     crate::mouse_hook::force_recheck();
 }
 
+/// 前端打开 / 关闭右键菜单时同步给钩子层，
+/// 这样点空白桌面（穿透区域）也能收掉菜单
+#[tauri::command]
+pub fn set_context_menu_open(open: bool) {
+    crate::mouse_hook::set_context_menu_open(open);
+}
+
 #[tauri::command]
 pub fn focus_window(window: tauri::WebviewWindow) {
     let _ = window.set_focus();

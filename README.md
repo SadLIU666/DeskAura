@@ -4,9 +4,15 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.6.7_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.7/DeskAura_0.6.7_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.6.7_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.7/DeskAura_0.6.7_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.6.8_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.8/DeskAura_0.6.8_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.6.8_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.8/DeskAura_0.6.8_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.6.8 更新内容
+
+- **修复右键菜单点桌面关不掉**：以前菜单弹出后，点空白桌面关不掉（空白区域是鼠标穿透的，界面收不到点击），只能再点一下图标。现在右键菜单打开期间，钩子层会接管一次左键按下，点任意位置（含空白桌面、其他程序窗口）都会立即收掉菜单，并且不再顺带选中桌面图标
+- 钩子层标记做了自清与兜底：即使前端异常，也不会持续吞左键导致桌面点不动
+- 补充前端兜底：指针按下、窗口失焦同样收起菜单
 
 ## v0.6.7 更新内容
 

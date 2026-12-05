@@ -12,13 +12,14 @@ use tauri::{Emitter, WebviewWindow};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetClassNameW, GetCursorPos, GetMessageW, SetWindowsHookExW,
-    UnhookWindowsHookEx, WindowFromPoint, HHOOK, MSG, MSLLHOOKSTRUCT, WH_MOUSE_LL, WM_MOUSEMOVE,
-    WM_RBUTTONDOWN, WM_RBUTTONUP,
+    UnhookWindowsHookEx, WindowFromPoint, HHOOK, MSG, MSLLHOOKSTRUCT, WH_MOUSE_LL,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONDOWN, WM_RBUTTONUP,
 };
 
 enum MouseMsg {
     Sync,
     BlankMenu { x: f64, y: f64 },
+    CloseMenu,
 }
 
 struct MouseCtx {
@@ -48,6 +49,11 @@ static CAPTURE_ENABLED: AtomicBool = AtomicBool::new(true);
 static RIGHT_SUPPRESSED: AtomicBool = AtomicBool::new(false);
 /// 上一次判定的「光标是否在 UI 命中区内」
 static LAST_OVER_UI: AtomicBool = AtomicBool::new(false);
+/// DeskAura 右键菜单是否打开。打开期间任何位置的左键按下都要先关掉菜单
+/// （空白桌面是穿透的，WebView 收不到点击，只能由钩子层来收）
+static MENU_OPEN: AtomicBool = AtomicBool::new(false);
+/// 本次左键按下是否已被吃掉（抬起也一起吞，避免半截点击落到桌面）
+static LEFT_SUPPRESSED: AtomicBool = AtomicBool::new(false);
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
@@ -142,6 +148,24 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPA
 
             if msg == WM_MOUSEMOVE {
                 handle_move(ctx, &ms.pt);
+            } else if msg == WM_LBUTTONDOWN {
+                // 菜单打开时，点哪儿都应该先收掉菜单（和系统原生右键菜单一致）
+                if MENU_OPEN.load(Ordering::SeqCst) {
+                    // 立刻在钩子层自清标记：即使前端异常没回来关菜单，
+                    // 也绝不会持续吞左键把桌面点死
+                    MENU_OPEN.store(false, Ordering::SeqCst);
+                    let _ = ctx.tx.send(MouseMsg::CloseMenu);
+                    // 落在空白桌面上就吞掉这一下，避免顺带选中 / 清空桌面图标
+                    if desktop_under_cursor(&ms.pt) {
+                        LEFT_SUPPRESSED.store(true, Ordering::SeqCst);
+                        return LRESULT(1);
+                    }
+                    LEFT_SUPPRESSED.store(false, Ordering::SeqCst);
+                }
+            } else if msg == WM_LBUTTONUP {
+                if LEFT_SUPPRESSED.swap(false, Ordering::SeqCst) {
+                    return LRESULT(1);
+                }
             } else if msg == WM_RBUTTONDOWN {
                 let (rel_x, rel_y) = css_coords(&ms.pt);
                 if let Some(over) = hit_test(ctx, rel_x, rel_y) {
@@ -183,6 +207,14 @@ pub fn set_capture_enabled(enabled: bool) {
     CAPTURE_ENABLED.store(enabled, Ordering::SeqCst);
     if !enabled {
         RIGHT_SUPPRESSED.store(false, Ordering::SeqCst);
+    }
+}
+
+/// 前端菜单开关时同步给钩子层：打开后钩子会接管一次左键按下用来关菜单
+pub fn set_context_menu_open(open: bool) {
+    MENU_OPEN.store(open, Ordering::SeqCst);
+    if !open {
+        LEFT_SUPPRESSED.store(false, Ordering::SeqCst);
     }
 }
 
@@ -245,8 +277,14 @@ pub fn spawn_mouse_layer(
                 }
             }
 
-            if let Ok(MouseMsg::BlankMenu { x, y }) = event {
-                let _ = wapp.emit("blank-context-menu", serde_json::json!({ "x": x, "y": y }));
+            match event {
+                Ok(MouseMsg::BlankMenu { x, y }) => {
+                    let _ = wapp.emit("blank-context-menu", serde_json::json!({ "x": x, "y": y }));
+                }
+                Ok(MouseMsg::CloseMenu) => {
+                    let _ = wapp.emit("close-context-menu", serde_json::json!({}));
+                }
+                _ => {}
             }
 
             let desired = DESIRED_IGNORE.load(Ordering::SeqCst);

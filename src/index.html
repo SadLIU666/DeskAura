@@ -2444,6 +2444,9 @@
     ctxMenu.style.top = Math.max(4, Math.min(window.innerHeight - 340, y)) + 'px';
     ctxMenu.style.display = 'flex';
     syncHitRects();
+    // 告诉钩子层「菜单开着」：之后任意位置的左键按下都先用来收菜单，
+    // 这样点空白桌面（穿透区）也能关掉，而不是只能再点一下图标
+    if (invoke) invoke('set_context_menu_open', { open: true }).catch(() => {});
   }
 
   async function createNewInBundle(kind, quiet = false) {
@@ -2473,6 +2476,8 @@
   listen('create-desktop-item', (ev) => { createBlankItem(ev.payload || 'text'); });
   // 桌面空白处右键：钩子层已吞掉系统右键消息，只弹 DeskAura 菜单，
   // 「新建」由程序直接落盘（原生菜单在这套覆盖窗口下会报 16389）
+  // 钩子层在任意左键按下时通知收菜单（空白桌面是穿透的，WebView 收不到点击）
+  listen('close-context-menu', () => { hideContextMenu(); });
   listen('blank-context-menu', (ev) => {
     const p = ev.payload || {};
     showBlankContextMenu(Number(p.x) || 0, Number(p.y) || 0);
@@ -2580,11 +2585,21 @@
     openMenuAt(x, y);
   }
 
-  function hideContextMenu() { ctxMenu.style.display = 'none'; syncHitRects(); }
+  function hideContextMenu() {
+    if (ctxMenu.style.display === 'none') return;
+    ctxMenu.style.display = 'none';
+    if (invoke) invoke('set_context_menu_open', { open: false }).catch(() => {});
+    syncHitRects();
+  }
   window.addEventListener('click', (e) => {
     hideContextMenu();
     if (!e.target.closest('.icon-card, #ctx-menu')) clearSelection();
   });
+  // 捕获阶段先收菜单，避免某些控件吞掉 click 导致菜单残留
+  window.addEventListener('pointerdown', (e) => {
+    if (ctxMenu.style.display === 'flex' && !e.target.closest('#ctx-menu')) hideContextMenu();
+  }, true);
+  window.addEventListener('blur', () => hideContextMenu());
 
   const controlPill = document.getElementById('control-pill');
   const pillGlider = document.getElementById('pill-glider');

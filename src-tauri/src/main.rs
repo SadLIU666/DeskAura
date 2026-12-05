@@ -330,6 +330,7 @@ fn main() {
             commands::set_autostart,
             commands::watch_directories,
             commands::update_hit_rects,
+            commands::set_context_menu_open,
             commands::set_interacting,
             commands::focus_window,
             commands::clear_icon_cache,
