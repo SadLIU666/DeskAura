@@ -1599,11 +1599,12 @@
     if (stage && !stage.classList.contains('hidden-mode')) {
       const vw = window.innerWidth;
       const vh = window.innerHeight;
+      const boxById = new Map(boxes.map(b => [b.id, b]));
       document.querySelectorAll('.fence-box').forEach(el => {
         // 贴边收起的盒子只剩一条抓取条：命中区按数据模型算，绝不能用
         // getBoundingClientRect —— transform 有 0.26s 过渡，途中量到的是
         // 半路坐标，命中区会停在屏幕中间，于是抓取条「看得见但点不到」。
-        const box = boxes.find(b => b.id === el.dataset.id);
+        const box = boxById.get(el.dataset.id);
         if (box && box.edgeDock && el.classList.contains('dock-hidden')) {
           const inward = 10;   // 抓取条内侧再多给 10px，鼠标贴近边缘就能唤出
           const h = box.collapsed ? 42 : (el.offsetHeight || box.h || 300);
