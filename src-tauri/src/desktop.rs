@@ -1,13 +1,85 @@
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::atomic::{AtomicU32, Ordering};
 use tauri::{PhysicalPosition, PhysicalSize, WebviewWindow};
 use windows::core::{w, PCWSTR};
-use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
+use windows::Win32::Foundation::{BOOL, HWND, LPARAM, POINT, RECT};
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTOPRIMARY};
+use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowExW, FindWindowW, GetSystemMetrics, GetWindowLongPtrW,
-    IsWindowVisible, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    GWLP_HWNDPARENT, GWL_EXSTYLE, HWND_BOTTOM, HWND_TOPMOST, SM_CXVIRTUALSCREEN,
-    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SW_HIDE, SW_SHOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    EnumWindows, FindWindowExW, FindWindowW, GetClassNameW, GetSystemMetrics, GetWindowLongPtrW,
+    IsIconic, IsWindowVisible, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    SystemParametersInfoW, WindowFromPoint, GWL_EXSTYLE, HWND_BOTTOM, HWND_TOPMOST,
+    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+    SPI_GETWORKAREA, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_RESTORE, SW_SHOW,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
+
+static GUARD_CHILD_PID: AtomicU32 = AtomicU32::new(0);
+
+fn state_marker_path() -> PathBuf {
+    let base = dirs::cache_dir().unwrap_or_else(|| PathBuf::from("."));
+    let dir = base.join("DeskAura");
+    let _ = fs::create_dir_all(&dir);
+    dir.join("desktop_icons_state.flag")
+}
+
+pub fn persist_icons_hidden_flag(hidden: bool) {
+    let path = state_marker_path();
+    if hidden {
+        let _ = fs::write(&path, "1");
+        spawn_watchdog_if_needed();
+    } else {
+        let _ = fs::remove_file(&path);
+    }
+}
+
+/// 启动时检测上次是否因强杀/崩溃导致桌面图标仍被隐藏，若是则自动恢复
+pub fn recover_if_dirty_shutdown() -> bool {
+    let path = state_marker_path();
+    if path.exists() {
+        let _ = fs::remove_file(&path);
+        set_native_desktop_icons_visible(true);
+        return true;
+    }
+    false
+}
+
+/// 轻量看门狗子进程模式：等待父进程退出（含任务管理器强杀）后立即恢复桌面图标
+pub fn run_watchdog_if_requested() -> bool {
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(pos) = args.iter().position(|a| a == "--guard-pid") {
+        if let Some(pid_str) = args.get(pos + 1) {
+            if let Ok(pid) = pid_str.parse::<u32>() {
+                unsafe {
+                    if let Ok(handle) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+                        let _ = WaitForSingleObject(handle, INFINITE);
+                        if state_marker_path().exists() {
+                            let _ = fs::remove_file(state_marker_path());
+                            set_native_desktop_icons_visible(true);
+                        }
+                    }
+                }
+            }
+        }
+        return true;
+    }
+    false
+}
+
+fn spawn_watchdog_if_needed() {
+    let existing = GUARD_CHILD_PID.load(Ordering::SeqCst);
+    if existing != 0 {
+        return;
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let my_pid = std::process::id().to_string();
+        if let Ok(child) = Command::new(exe).args(["--guard-pid", &my_pid]).spawn() {
+            GUARD_CHILD_PID.store(child.id(), Ordering::SeqCst);
+        }
+    }
+}
 
 unsafe extern "system" fn find_shelldll_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     if let Ok(view) = FindWindowExW(hwnd, HWND::default(), w!("SHELLDLL_DefView"), PCWSTR::null()) {
@@ -47,7 +119,6 @@ fn find_list_view(def_view: HWND) -> HWND {
     }
 }
 
-/// 回读 Windows 原生图标的实际可见状态，用于校准内部标记。
 pub fn native_desktop_icons_actually_visible() -> bool {
     unsafe {
         let view = find_shell_view();
@@ -78,6 +149,29 @@ pub fn set_native_desktop_icons_visible(visible: bool) {
     }
 }
 
+/// 校验光标坐标正下方是否为桌面背景层（排除浏览器、游戏、资源管理器等第三方窗口）
+pub fn is_desktop_surface_point(pt: POINT, own_hwnd: HWND) -> bool {
+    unsafe {
+        let hit = WindowFromPoint(pt);
+        if hit.0.is_null() {
+            return false;
+        }
+        if hit == own_hwnd {
+            return true;
+        }
+        let mut buf = [0u16; 64];
+        let len = GetClassNameW(hit, &mut buf);
+        if len <= 0 {
+            return false;
+        }
+        let cls = String::from_utf16_lossy(&buf[..len as usize]);
+        matches!(
+            cls.as_str(),
+            "Progman" | "WorkerW" | "SHELLDLL_DefView" | "SysListView32"
+        )
+    }
+}
+
 pub fn set_window_peek_mode(hwnd: HWND, peek: bool) {
     unsafe {
         if peek {
@@ -105,18 +199,34 @@ pub fn set_window_peek_mode(hwnd: HWND, peek: bool) {
     }
 }
 
+/// 仅使用 WS_EX_TOOLWINDOW + WS_EX_NOACTIVATE + HWND_BOTTOM 贴底，避免跨进程 GWLP_HWNDPARENT 导致输入队列阻塞
 pub fn configure_desktop_layer(hwnd: HWND) {
     unsafe {
         let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
         let new_style = ex_style | (WS_EX_TOOLWINDOW.0 as isize) | (WS_EX_NOACTIVATE.0 as isize);
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_style);
 
-        if let Ok(progman) = FindWindowW(w!("Progman"), PCWSTR::null()) {
-            if !progman.0.is_null() {
-                SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, progman.0 as isize);
-            }
-        }
+        let _ = SetWindowPos(
+            hwnd,
+            HWND_BOTTOM,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
+    }
+}
 
+/// 防止 Win+D 显示桌面或壁纸重建后窗口被最小化或脱离底层
+pub fn ensure_desktop_layer_zorder(hwnd: HWND, is_peeking: bool) {
+    if is_peeking || hwnd.0.is_null() {
+        return;
+    }
+    unsafe {
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
         let _ = SetWindowPos(
             hwnd,
             HWND_BOTTOM,
@@ -135,13 +245,38 @@ pub fn apply_virtual_screen_bounds(window: &WebviewWindow) {
         let vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
         let vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
         let vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+
+        let mut work = RECT::default();
+        let has_work = SystemParametersInfoW(
+            SPI_GETWORKAREA,
+            0,
+            Some(&mut work as *mut _ as *mut _),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+        .is_ok();
+
+        if let Ok(raw) = window.hwnd() {
+            let mon = MonitorFromWindow(HWND(raw.0), MONITOR_DEFAULTTOPRIMARY);
+            let mut mi = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if GetMonitorInfoW(mon, &mut mi).as_bool() {
+                work = mi.rcWork;
+            }
+        }
+
         if vw > 0 && vh > 0 {
-            let scale = window.scale_factor().unwrap_or(1.0);
-            let taskbar_reserve = (48.0 * scale) as i32;
-            let _ = window.set_position(PhysicalPosition::new(vx, vy));
+            let top = if has_work && work.top > vy { work.top } else { vy };
+            let bottom = if has_work && work.bottom < vy + vh {
+                work.bottom
+            } else {
+                vy + vh
+            };
+            let _ = window.set_position(PhysicalPosition::new(vx, top));
             let _ = window.set_size(PhysicalSize::new(
                 vw as u32,
-                (vh - taskbar_reserve).max(400) as u32,
+                (bottom - top).max(400) as u32,
             ));
         }
     }

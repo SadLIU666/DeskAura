@@ -1,4 +1,7 @@
-use crate::desktop::{native_desktop_icons_actually_visible, set_native_desktop_icons_visible};
+use crate::desktop::{
+    ensure_desktop_layer_zorder, native_desktop_icons_actually_visible,
+    set_native_desktop_icons_visible,
+};
 use serde_json::json;
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -7,9 +10,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
+use windows::Win32::Foundation::HWND;
 
-const SCAN_INTERVAL: Duration = Duration::from_millis(700);
+const ACTIVE_SCAN_INTERVAL: Duration = Duration::from_millis(700);
+const IDLE_SCAN_INTERVAL: Duration = Duration::from_millis(1800);
 const QUIET_PERIOD: Duration = Duration::from_millis(2500);
 const MAX_RETRIES: u8 = 12;
 
@@ -111,7 +116,7 @@ struct PendingEntry {
     retries: u8,
 }
 
-pub fn spawn_auto_organizer(app: AppHandle, hidden: Arc<AtomicBool>) {
+pub fn spawn_auto_organizer(app: AppHandle, hidden: Arc<AtomicBool>, peeking: Arc<AtomicBool>) {
     thread::spawn(move || {
         let mut was_hidden = false;
         let mut known: HashSet<PathBuf> = HashSet::new();
@@ -119,12 +124,25 @@ pub fn spawn_auto_organizer(app: AppHandle, hidden: Arc<AtomicBool>) {
         let mut last_calibration = Instant::now() - Duration::from_secs(5);
 
         loop {
-            thread::sleep(SCAN_INTERVAL);
+            let sleep_dur = if pending.is_empty() {
+                IDLE_SCAN_INTERVAL
+            } else {
+                ACTIVE_SCAN_INTERVAL
+            };
+            thread::sleep(sleep_dur);
 
             let wants_hidden = hidden.load(Ordering::SeqCst);
 
             if last_calibration.elapsed() >= Duration::from_secs(3) {
                 last_calibration = Instant::now();
+                if let Some(win) = app.get_webview_window("main") {
+                    if let Ok(raw) = win.hwnd() {
+                        ensure_desktop_layer_zorder(
+                            HWND(raw.0),
+                            peeking.load(Ordering::SeqCst),
+                        );
+                    }
+                }
                 let actually_visible = native_desktop_icons_actually_visible();
                 if wants_hidden && actually_visible {
                     set_native_desktop_icons_visible(false);

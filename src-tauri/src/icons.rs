@@ -5,6 +5,7 @@ use std::ffi::c_void;
 use std::fs;
 use std::mem::size_of;
 use std::path::{Path, PathBuf};
+use std::thread;
 use std::time::UNIX_EPOCH;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::SIZE;
@@ -72,28 +73,35 @@ pub fn load_disk_cache(path: &Path) -> HashMap<String, IconCacheEntry> {
         .collect()
 }
 
-pub fn save_disk_cache(path: &Path, map: &HashMap<String, IconCacheEntry>) {
-    let mut entries: Vec<(&String, &IconCacheEntry)> = map.iter().collect();
-    entries.sort_by(|a, b| b.1.touched.cmp(&a.1.touched));
+pub fn save_disk_cache_async(path: PathBuf, map: HashMap<String, IconCacheEntry>) {
+    thread::spawn(move || {
+        let mut entries: Vec<(&String, &IconCacheEntry)> = map.iter().collect();
+        entries.sort_by(|a, b| b.1.touched.cmp(&a.1.touched));
 
-    let mut kept: Vec<(&String, &IconCacheEntry)> = Vec::new();
-    let mut bytes = 0usize;
-    for (k, v) in entries {
-        let size = k.len() + v.data.len() + 32;
-        if kept.len() >= MAX_CACHE_ENTRIES || bytes + size > MAX_CACHE_BYTES {
-            break;
+        let mut kept: Vec<(&String, &IconCacheEntry)> = Vec::new();
+        let mut bytes = 0usize;
+        for (k, v) in entries {
+            let size = k.len() + v.data.len() + 32;
+            if kept.len() >= MAX_CACHE_ENTRIES || bytes + size > MAX_CACHE_BYTES {
+                break;
+            }
+            kept.push((k, v));
+            bytes += size;
         }
-        kept.push((k, v));
-        bytes += size;
-    }
 
-    let trimmed: HashMap<String, IconCacheEntry> = kept
-        .into_iter()
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .collect();
-    if let Ok(json) = serde_json::to_string(&trimmed) {
-        let _ = fs::write(path, json);
-    }
+        let trimmed: HashMap<String, IconCacheEntry> = kept
+            .into_iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        if let Ok(json) = serde_json::to_string(&trimmed) {
+            let tmp = path.with_extension("tmp");
+            if fs::write(&tmp, &json).is_ok() {
+                let _ = fs::rename(&tmp, &path);
+            } else {
+                let _ = fs::write(&path, json);
+            }
+        }
+    });
 }
 
 pub fn extract_native_icon(path: &Path) -> Option<String> {
@@ -181,11 +189,12 @@ pub fn extract_native_icon(path: &Path) -> Option<String> {
             }
         }
 
-        let mut png_bytes = Vec::new();
+        let mut png_bytes = Vec::with_capacity((width * height) as usize);
         {
             let mut encoder = png::Encoder::new(&mut png_bytes, width as u32, height as u32);
             encoder.set_color(png::ColorType::Rgba);
             encoder.set_depth(png::BitDepth::Eight);
+            encoder.set_compression(png::Compression::Fast);
             let mut writer = encoder.write_header().ok()?;
             writer.write_image_data(&buf).ok()?;
         }
