@@ -3,6 +3,7 @@
 mod clipboard_watch;
 mod commands;
 mod desktop;
+mod hotkeys;
 mod icons;
 mod models;
 mod mouse_hook;
@@ -19,10 +20,8 @@ use crate::mouse_hook::spawn_mouse_layer;
 use crate::clipboard_watch::spawn_clipboard_listener;
 use crate::organizer::spawn_auto_organizer;
 use notify::{RecommendedWatcher, Watcher};
-use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::{Duration, Instant};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -31,8 +30,6 @@ use windows::core::w;
 use windows::Win32::Foundation::{BOOL, CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HWND};
 use windows::Win32::System::Console::SetConsoleCtrlHandler;
 use windows::Win32::System::Threading::CreateMutexW;
-use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_NOREPEAT};
-use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY};
 
 unsafe extern "system" fn console_ctrl_handler(_ctrl_type: u32) -> BOOL {
     persist_icons_hidden_flag(false);
@@ -144,46 +141,12 @@ fn main() {
             );
             spawn_clipboard_listener(app.handle().clone());
 
-            let app_handle_hk = app.handle().clone();
-            let win_hk = window.clone();
-            let peek_hk = Arc::clone(&peeking_for_thread);
-            thread::spawn(move || unsafe {
-                let r_peek = RegisterHotKey(HWND::default(), 1, MOD_ALT | MOD_NOREPEAT, 0x20).is_ok();
-                let r_search = RegisterHotKey(HWND::default(), 2, MOD_ALT | MOD_NOREPEAT, 0x46).is_ok();
-                let r_boxes = RegisterHotKey(HWND::default(), 3, MOD_ALT | MOD_NOREPEAT, 0x48).is_ok();
-                let _ = app_handle_hk.emit(
-                    "hotkeys-status",
-                    json!({ "peek": r_peek, "search": r_search, "boxes": r_boxes }),
-                );
-
-                // 阻塞式消息循环：无按键时线程完全沉睡，替代 20ms PeekMessage 轮询
-                let mut msg = MSG::default();
-                while GetMessageW(&mut msg, HWND::default(), 0, 0).as_bool() {
-                    if msg.message == WM_HOTKEY {
-                        match msg.wParam.0 {
-                            1 => {
-                                let next = !peek_hk.load(Ordering::SeqCst);
-                                peek_hk.store(next, Ordering::SeqCst);
-                                if let Ok(raw) = win_hk.hwnd() {
-                                    set_window_peek_mode(HWND(raw.0), next);
-                                }
-                                let _ = app_handle_hk.emit("peek-state", next);
-                            }
-                            2 => {
-                                peek_hk.store(true, Ordering::SeqCst);
-                                if let Ok(raw) = win_hk.hwnd() {
-                                    set_window_peek_mode(HWND(raw.0), true);
-                                }
-                                let _ = app_handle_hk.emit("global-search", ());
-                            }
-                            3 => {
-                                let _ = app_handle_hk.emit("tray-action", "toggle_boxes");
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-            });
+            // 可自定义全局热键（默认 Alt+Space / Alt+F / Alt+H）
+            hotkeys::spawn_hotkey_layer(
+                app.handle().clone(),
+                window.clone(),
+                Arc::clone(&peeking_for_thread),
+            );
 
             // 事件驱动的鼠标穿透 / 桌面空白右键检测（WH_MOUSE_LL 钩子）
             spawn_mouse_layer(
@@ -205,8 +168,8 @@ fn main() {
             }
 
             let m_settings = MenuItem::with_id(app, "open_settings", "⚙ 打开设置", true, None::<&str>)?;
-            let m_peek = MenuItem::with_id(app, "peek_mode", "⚡ 顶层呼出 / 退回桌面 (Alt+Space)", true, None::<&str>)?;
-            let m_toggle = MenuItem::with_id(app, "toggle_boxes", "👁️ 显示 / 隐藏盒子 (Alt+H)", true, None::<&str>)?;
+            let m_peek = MenuItem::with_id(app, "peek_mode", "⚡ 顶层呼出 / 退回桌面", true, None::<&str>)?;
+            let m_toggle = MenuItem::with_id(app, "toggle_boxes", "👁️ 显示 / 隐藏盒子", true, None::<&str>)?;
             let m_arrange = MenuItem::with_id(app, "arrange_boxes", "📐 一键整齐排列", true, None::<&str>)?;
             let m_desk_icons = MenuItem::with_id(app, "toggle_desk_icons", "🖥️ 隐藏 / 恢复原桌面图标", true, None::<&str>)?;
             let m_new_file = MenuItem::with_id(app, "new_file", "📝 在「新建文件」中新建文本文档", true, None::<&str>)?;
@@ -326,7 +289,10 @@ fn main() {
             commands::check_update,
             commands::install_update,
             commands::notify_todo,
-            commands::quit_app
+            commands::quit_app,
+            hotkeys::get_hotkeys,
+            hotkeys::set_hotkeys,
+            hotkeys::reset_hotkeys
         ])
         .build(tauri::generate_context!())
         .expect("error while building DeskAura");
@@ -337,9 +303,6 @@ fn main() {
             set_native_desktop_icons_visible(true);
             mouse_hook::unhook_mouse_hook();
             unsafe {
-                let _ = UnregisterHotKey(HWND::default(), 1);
-                let _ = UnregisterHotKey(HWND::default(), 2);
-                let _ = UnregisterHotKey(HWND::default(), 3);
                 if let Some(h) = mutex_handle {
                     let _ = CloseHandle(h);
                 }

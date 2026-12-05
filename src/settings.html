@@ -133,6 +133,19 @@
     .btn:hover { border-color: var(--accent); color: var(--accent); }
     .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
     .btn.primary:hover { opacity: .9; color: #fff; }
+    .hk-btn {
+      min-width: 138px; height: 32px; padding: 0 14px; border-radius: 7px;
+      border: 1px dashed var(--input-border); background: var(--input-bg); color: var(--text-1);
+      font-family: Consolas, "JetBrains Mono", monospace; font-size: 12.5px; font-weight: 600;
+      cursor: pointer; transition: all .15s; white-space: nowrap; flex-shrink: 0;
+    }
+    .hk-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .hk-btn.recording {
+      border-style: solid; border-color: var(--accent); background: var(--accent-soft);
+      color: var(--accent); animation: hk-pulse 1s ease-in-out infinite;
+    }
+    .hk-btn.err { border-color: var(--danger); color: var(--danger); border-style: solid; }
+    @keyframes hk-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
     .btn.danger-text:hover { border-color: var(--danger); color: var(--danger); }
     .kbd {
       display: inline-block; padding: 3px 9px; border-radius: 6px; background: var(--accent-soft);
@@ -168,6 +181,7 @@
       <div class="nav-item active" data-page="general"><span class="n-ico">🏠</span>常规</div>
       <div class="nav-item" data-page="appearance"><span class="n-ico">🎨</span>外观</div>
       <div class="nav-item" data-page="window"><span class="n-ico">🪟</span>窗口与交互</div>
+      <div class="nav-item" data-page="hotkeys"><span class="n-ico">⌨️</span>快捷键</div>
       <div class="nav-item" data-page="files"><span class="n-ico">📂</span>文件与整理</div>
       <div class="nav-item" data-page="widgets"><span class="n-ico">🧩</span>功能格子</div>
       <div class="nav-item" data-page="backup"><span class="n-ico">💾</span>数据与备份</div>
@@ -237,6 +251,7 @@
             </div>
           </div>
           <div class="c-sub" id="hotkey-status" style="flex-shrink:0;">检测中…</div>
+          <button class="btn" id="btn-goto-hotkeys">管理</button>
         </div>
         <div class="group-label">布局与排列</div>
         <div class="card" data-search="整齐排列 排列 盒子 布局">
@@ -254,6 +269,60 @@
             <div class="c-sub">隐藏 Windows 原生桌面图标，由 DeskAura 盒子接管显示</div>
           </div>
           <label class="switch"><input type="checkbox" id="sw-desk-icons" /><span class="track"><span class="thumb"></span></span></label>
+        </div>
+      </div>
+
+      <!-- 快捷键 -->
+      <div class="page" data-page="hotkeys">
+        <div class="page-title">快捷键</div>
+        <div class="group-label">全局快捷键</div>
+        <div class="card" data-search="顶层呼出 呼出 退回桌面 置顶 Alt Space peek">
+          <div class="c-ico">⚡</div>
+          <div class="c-main">
+            <div class="c-title">顶层呼出 / 退回桌面</div>
+            <div class="c-sub">把桌面层临时提到最前，或退回普通桌面</div>
+          </div>
+          <button class="hk-btn" data-action="peek">Alt+Space</button>
+        </div>
+        <div class="card" data-search="全局搜索 搜索 Alt F search 找文件">
+          <div class="c-ico">🔍</div>
+          <div class="c-main">
+            <div class="c-title">全局搜索</div>
+            <div class="c-sub">随时呼出搜索框，支持拼音首字母</div>
+          </div>
+          <button class="hk-btn" data-action="search">Alt+F</button>
+        </div>
+        <div class="card" data-search="显隐盒子 显示 隐藏 Alt H boxes 盒子">
+          <div class="c-ico">👁️</div>
+          <div class="c-main">
+            <div class="c-title">显示 / 隐藏全部盒子</div>
+            <div class="c-sub">一键把桌面所有分类盒子收起或展开</div>
+          </div>
+          <button class="hk-btn" data-action="boxes">Alt+H</button>
+        </div>
+
+        <div class="group-label">重置</div>
+        <div class="card" data-search="恢复默认 重置 快捷键 reset">
+          <div class="c-ico">↩️</div>
+          <div class="c-main">
+            <div class="c-title">恢复默认快捷键</div>
+            <div class="c-sub">Alt+Space 呼出 · Alt+F 搜索 · Alt+H 显隐盒子</div>
+          </div>
+          <button class="btn" id="btn-hotkey-reset">恢复默认</button>
+        </div>
+
+        <div class="group-label">说明</div>
+        <div class="card" data-search="快捷键 规则 说明 冲突 禁用">
+          <div class="c-ico">💡</div>
+          <div class="c-main">
+            <div class="c-title">设置规则</div>
+            <div class="c-sub">
+              点击右侧按钮后直接按下新组合键即可生效，按 <b>Esc</b> 取消。<br>
+              组合键需包含 <b>Ctrl / Alt / Shift / Win</b> 至少一个，<b>F1~F12</b> 可单独使用。<br>
+              按 <b>Backspace</b> 清空可禁用该功能的快捷键。<br>
+              若提示注册失败，说明该组合键已被其他程序（输入法、截图工具等）占用，换一个即可。
+            </div>
+          </div>
         </div>
       </div>
 
@@ -478,23 +547,173 @@
       showToast('主题已切换');
     });
 
-    // ===== 窗口：快捷键状态 =====
+    // ===== 快捷键：自定义 =====
     const hotkeyStatus = document.getElementById('hotkey-status');
-    if (listen) {
-      listen('hotkeys-status', (ev) => {
-        const s = ev.payload || {};
-        const failed = [];
-        if (s.peek === false) failed.push('Alt+Space');
-        if (s.search === false) failed.push('Alt+F');
-        if (s.boxes === false) failed.push('Alt+H');
-        if (failed.length === 0) {
-          hotkeyStatus.innerHTML = '<span class="dot ok"></span>全部可用';
+    const hotkeyBtns = document.querySelectorAll('.hk-btn');
+    const HK_LABELS = { peek: '顶层呼出', search: '全局搜索', boxes: '显隐盒子' };
+    let hotkeyCfg = { peek: 'Alt+Space', search: 'Alt+F', boxes: 'Alt+H' };
+    let recordingAction = null;
+    let lastFailed = [];
+
+    function renderHotkeyButtons() {
+      hotkeyBtns.forEach(btn => {
+        const a = btn.dataset.action;
+        const v = hotkeyCfg[a] || '';
+        btn.textContent = recordingAction === a ? '按下组合键…' : (v || '未设置');
+        btn.classList.toggle('recording', recordingAction === a);
+        if (!lastFailed.includes(a)) btn.classList.remove('err');
+      });
+      const sub = document.getElementById('sub-hotkeys');
+      if (sub) {
+        sub.innerHTML =
+          `<span class="kbd">${hotkeyCfg.peek || '未设置'}</span>顶层呼出 ` +
+          `<span class="kbd">${hotkeyCfg.search || '未设置'}</span>全局搜索 ` +
+          `<span class="kbd">${hotkeyCfg.boxes || '未设置'}</span>显隐盒子`;
+      }
+    }
+
+    function setHotkeyStatus(failed) {
+      lastFailed = failed || [];
+      if (!hotkeyStatus) return;
+      if (lastFailed.length === 0) {
+        hotkeyStatus.innerHTML = '<span class="dot ok"></span>全部可用';
+        hotkeyStatus.className = 'c-sub ok';
+      } else {
+        hotkeyStatus.innerHTML = '<span class="dot err"></span>' + lastFailed.map(a => HK_LABELS[a] || a).join(' / ') + ' 注册失败';
+        hotkeyStatus.className = 'c-sub err';
+      }
+    }
+
+    async function loadHotkeys() {
+      if (invoke) {
+        try {
+          const cfg = await invoke('get_hotkeys');
+          if (cfg) hotkeyCfg = { peek: cfg.peek || '', search: cfg.search || '', boxes: cfg.boxes || '' };
+        } catch (_) {}
+      }
+      renderHotkeyButtons();
+    }
+
+    async function applyHotkeys(patch, label) {
+      hotkeyCfg = { ...hotkeyCfg, ...patch };
+      renderHotkeyButtons();
+      if (!invoke) return;
+      try {
+        const failed = await invoke('set_hotkeys', { map: hotkeyCfg });
+        setHotkeyStatus(Array.isArray(failed) ? failed : []);
+        renderHotkeyButtons();
+        if (lastFailed.length) {
+          showToast(`${lastFailed.map(a => HK_LABELS[a] || a).join('、')} 注册失败：可能被其他程序占用`);
         } else {
-          hotkeyStatus.innerHTML = '<span class="dot err"></span>' + failed.join(' / ') + ' 注册失败';
-          hotkeyStatus.className = 'c-sub err';
+          showToast(label ? `${label} 快捷键已更新` : '快捷键已更新');
+          emitSetting('hotkeys', { ...hotkeyCfg });
+        }
+      } catch (e) {
+        showToast(String(e).replace(/^Error:\s*/, ''));
+        await loadHotkeys();
+      }
+    }
+
+    const MOD_KEYS = ['Control', 'Alt', 'Shift', 'Meta', 'OS', 'AltGraph', 'CapsLock'];
+    function keyToCombo(e) {
+      if (MOD_KEYS.includes(e.key)) return null;
+      const mods = [];
+      if (e.ctrlKey) mods.push('Ctrl');
+      if (e.altKey) mods.push('Alt');
+      if (e.shiftKey) mods.push('Shift');
+      if (e.metaKey) mods.push('Win');
+      const k = e.key;
+      let main = null;
+      if (k === ' ') main = 'Space';
+      else if (/^F([1-9]|1[0-9]|2[0-4])$/.test(k)) main = k;
+      else if (k.length === 1 && /[a-zA-Z0-9]/.test(k)) main = k.toUpperCase();
+      else if (k === 'ArrowUp') main = 'Up';
+      else if (k === 'ArrowDown') main = 'Down';
+      else if (k === 'ArrowLeft') main = 'Left';
+      else if (k === 'ArrowRight') main = 'Right';
+      else if (['PageUp', 'PageDown', 'Home', 'End', 'Insert', 'Delete', 'Tab', 'Enter'].includes(k)) main = k;
+      else if (['`', '~', '-', '=', '[', ']', '\\', ';', "'", ',', '.', '/'].includes(k)) main = k;
+      if (!main) return null;
+      if (mods.length === 0 && !/^F\d+$/.test(main)) return null;
+      return mods.concat(main).join('+');
+    }
+
+    hotkeyBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        recordingAction = btn.dataset.action;
+        renderHotkeyButtons();
+        btn.focus();
+        showToast('请按下新组合键（Esc 取消 / Backspace 禁用）');
+      });
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (!recordingAction) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        recordingAction = null;
+        renderHotkeyButtons();
+        showToast('已取消');
+        return;
+      }
+      if (e.key === 'Backspace' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+        const action = recordingAction;
+        recordingAction = null;
+        applyHotkeys({ [action]: '' }, `${HK_LABELS[action]}（已禁用）`);
+        return;
+      }
+      const combo = keyToCombo(e);
+      if (!combo) {
+        showToast('需包含 Ctrl / Alt / Shift / Win，或使用 F1~F12');
+        return;
+      }
+      const action = recordingAction;
+      recordingAction = null;
+      applyHotkeys({ [action]: combo }, HK_LABELS[action]);
+    }, true);
+
+    const btnHotkeyReset = document.getElementById('btn-hotkey-reset');
+    if (btnHotkeyReset) {
+      btnHotkeyReset.addEventListener('click', async () => {
+        if (!invoke) return;
+        try {
+          await invoke('reset_hotkeys');
+          hotkeyCfg = { peek: 'Alt+Space', search: 'Alt+F', boxes: 'Alt+H' };
+          setHotkeyStatus([]);
+          renderHotkeyButtons();
+          emitSetting('hotkeys', { ...hotkeyCfg });
+          showToast('已恢复默认快捷键');
+        } catch (e) {
+          showToast('恢复失败：' + e);
         }
       });
     }
+
+    const btnGotoHotkeys = document.getElementById('btn-goto-hotkeys');
+    if (btnGotoHotkeys) {
+      btnGotoHotkeys.addEventListener('click', () => {
+        const nav = document.querySelector('.nav-item[data-page="hotkeys"]');
+        if (nav) nav.click();
+      });
+    }
+
+    if (listen) {
+      listen('hotkeys-status', (ev) => {
+        const s = ev.payload || {};
+        if (s.config) {
+          hotkeyCfg = {
+            peek: s.config.peek || '',
+            search: s.config.search || '',
+            boxes: s.config.boxes || '',
+          };
+          renderHotkeyButtons();
+        }
+        setHotkeyStatus(Array.isArray(s.failed) ? s.failed : []);
+      });
+    }
+
+    loadHotkeys();
 
     // ===== 窗口：整齐排列 =====
     document.getElementById('btn-arrange').addEventListener('click', () => {
