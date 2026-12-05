@@ -4,7 +4,10 @@ src-tauri/gen/
 
 # Node / frontend dependencies
 node_modules/
-dist/
+
+# 构建产物（winget 上架材料除外，见下）
+dist/*
+!dist/winget/
 
 # Editor / OS files
 .vscode/
@@ -19,3 +22,6 @@ icon_cache_v1.json
 
 # updater 签名私钥
 .tauri/
+
+# 本地遗留的打包压缩包
+DeskAura_*.zip
