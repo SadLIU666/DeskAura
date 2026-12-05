@@ -1,5 +1,5 @@
 use crate::clipboard_watch::{set_clipboard_watch_enabled, write_clipboard_unicode_text};
-use crate::desktop::{native_desktop_icons_actually_visible, persist_icons_hidden_flag, set_native_desktop_icons_visible, set_window_peek_mode};
+use crate::desktop::{native_desktop_icons_actually_visible, persist_icons_hidden_flag, set_native_desktop_icons_visible, set_window_peek_mode, show_native_desktop_context_menu};
 use crate::icons::{extract_native_icon, save_disk_cache_async};
 use crate::models::{AppState, DesktopItem, HitRect, IconCacheEntry};
 use std::collections::HashSet;
@@ -14,7 +14,7 @@ use std::sync::atomic::Ordering;
 use std::time::UNIX_EPOCH;
 use tauri::{Manager, State};
 use windows::core::{w, PCWSTR};
-use windows::Win32::Foundation::{BOOL, ERROR_SUCCESS, HWND};
+use windows::Win32::Foundation::{BOOL, ERROR_SUCCESS, HWND, POINT};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_APARTMENTTHREADED,
 };
@@ -27,7 +27,7 @@ use windows::Win32::UI::Shell::{
     FOF_NOCONFIRMATION, FOF_SILENT, FOS_PICKFOLDERS, FO_DELETE, SHFILEOPSTRUCTW,
     SIGDN_FILESYSPATH,
 };
-use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SW_SHOWNORMAL};
 
 fn file_modified(path: &Path) -> u64 {
     fs::metadata(path)
@@ -41,8 +41,6 @@ fn file_modified(path: &Path) -> u64 {
 #[tauri::command]
 pub fn set_peek_mode(window: tauri::WebviewWindow, peek: bool, state: State<AppState>) {
     state.is_peeking.store(peek, Ordering::SeqCst);
-    // Peek 模式下窗口本身可交互，右键交还系统（否则会抢掉盒子自身的右键菜单）
-    crate::mouse_hook::set_capture_enabled(!peek);
     if peek {
         if let Ok(mut guard) = state.rects.lock() {
             guard.clear();
@@ -54,6 +52,24 @@ pub fn set_peek_mode(window: tauri::WebviewWindow, peek: bool, state: State<AppS
     if peek {
         let _ = window.set_focus();
     }
+}
+
+/// 顶层呼出（Peek）模式下窗口盖在桌面上、鼠标不穿透，空白处的右键必须
+/// 由我们显式转交给 Explorer 的桌面视图，用户才能看到系统自带右键菜单。
+/// 坐标直接用光标物理坐标，避免多显示器 / DPI 缩放换算出错。
+#[tauri::command]
+pub fn show_native_desktop_menu_at_cursor() -> bool {
+    let mut pt = POINT::default();
+    if unsafe { GetCursorPos(&mut pt) }.is_err() {
+        return false;
+    }
+    show_native_desktop_context_menu(pt.x, pt.y)
+}
+
+/// 手动刷新桌面快捷方式图标（设置页「清理图标缓存」按钮调用）
+#[tauri::command]
+pub fn refresh_shortcut_icons() -> usize {
+    crate::shortcut::refresh_deskaura_shortcuts()
 }
 
 #[tauri::command]

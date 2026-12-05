@@ -1,8 +1,7 @@
-//! 桌面空白处右键：由本层接管并**吞掉右键消息**，因此系统原生桌面菜单不会弹出，
-//! 桌面只会出现 DeskAura 的菜单（不会再出现两个菜单重叠）。
-//! 菜单里的「新建文本文档 / 新建文件夹」由程序自己落盘（commands::create_desktop_item），
-//! 不依赖 Explorer 的 shell 新建流程 —— 那条路在我们的覆盖窗口下会报
-//! 「文件系统错误 (16389)」。
+//! 桌面鼠标穿透与 DeskAura 自有菜单的关闭处理。
+//!
+//! 空白桌面和 Windows 原生图标的右键消息一律不拦截，直接交给 Explorer，
+//! 因而弹出的始终是系统自带菜单。DeskAura 自定义菜单只绑定盒子内的元素。
 
 use crate::models::HitRect;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU64, Ordering};
@@ -13,12 +12,11 @@ use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetClassNameW, GetCursorPos, GetMessageW, SetWindowsHookExW,
     UnhookWindowsHookEx, WindowFromPoint, HHOOK, MSG, MSLLHOOKSTRUCT, WH_MOUSE_LL,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONDOWN, WM_RBUTTONUP,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
 };
 
 enum MouseMsg {
     Sync,
-    BlankMenu { x: f64, y: f64 },
     CloseMenu,
 }
 
@@ -43,12 +41,6 @@ static HOOK_HANDLE: AtomicIsize = AtomicIsize::new(0);
 static HOOK_BEAT: AtomicU64 = AtomicU64::new(0);
 /// 钩子失效时改由 worker 兜底轮询
 static FALLBACK_POLL: AtomicBool = AtomicBool::new(false);
-/// 空白桌面右键接管开关（Peek 模式下关闭，交还系统）
-static CAPTURE_ENABLED: AtomicBool = AtomicBool::new(true);
-/// 本次右键按下是否已吞掉（抬起也要一起吞）
-static RIGHT_SUPPRESSED: AtomicBool = AtomicBool::new(false);
-/// 上一次判定的「光标是否在 UI 命中区内」
-static LAST_OVER_UI: AtomicBool = AtomicBool::new(false);
 /// DeskAura 右键菜单是否打开。打开期间任何位置的左键按下都要先关掉菜单
 /// （空白桌面是穿透的，WebView 收不到点击，只能由钩子层来收）
 static MENU_OPEN: AtomicBool = AtomicBool::new(false);
@@ -105,7 +97,6 @@ fn handle_move(ctx: &MouseCtx, pt: &POINT) {
     let (rel_x, rel_y) = css_coords(pt);
     match hit_test(ctx, rel_x, rel_y) {
         Some(is_over_ui) => {
-            LAST_OVER_UI.store(is_over_ui, Ordering::SeqCst);
             let desired = !is_over_ui;
             if DESIRED_IGNORE.swap(desired, Ordering::SeqCst) != desired {
                 notify_worker(ctx);
@@ -166,28 +157,8 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPA
                 if LEFT_SUPPRESSED.swap(false, Ordering::SeqCst) {
                     return LRESULT(1);
                 }
-            } else if msg == WM_RBUTTONDOWN {
-                let (rel_x, rel_y) = css_coords(&ms.pt);
-                if let Some(over) = hit_test(ctx, rel_x, rel_y) {
-                    LAST_OVER_UI.store(over, Ordering::SeqCst);
-                }
-                let capture = CAPTURE_ENABLED.load(Ordering::SeqCst)
-                    && !ctx.interacting.load(Ordering::SeqCst)
-                    && !LAST_OVER_UI.load(Ordering::SeqCst)
-                    && APPLIED_IGNORE.load(Ordering::SeqCst)
-                    && desktop_under_cursor(&ms.pt);
-                if capture {
-                    RIGHT_SUPPRESSED.store(true, Ordering::SeqCst);
-                    let _ = ctx.tx.send(MouseMsg::BlankMenu { x: rel_x, y: rel_y });
-                    // 吞掉按下消息：系统原生桌面菜单不会弹出来
-                    return LRESULT(1);
-                }
-                RIGHT_SUPPRESSED.store(false, Ordering::SeqCst);
-            } else if msg == WM_RBUTTONUP {
-                if RIGHT_SUPPRESSED.swap(false, Ordering::SeqCst) {
-                    return LRESULT(1);
-                }
             }
+            // WM_RBUTTONDOWN / UP 不在这里拦截：空白桌面与原生图标必须交给 Explorer。
         }
     }
     CallNextHookEx(None, code, wparam, lparam)
@@ -199,14 +170,6 @@ pub fn unhook_mouse_hook() {
         unsafe {
             let _ = UnhookWindowsHookEx(HHOOK(h as *mut _));
         }
-    }
-}
-
-/// Peek（顶层呼出）模式下窗口本身可交互，右键交还系统，避免抢掉盒子自己的右键菜单
-pub fn set_capture_enabled(enabled: bool) {
-    CAPTURE_ENABLED.store(enabled, Ordering::SeqCst);
-    if !enabled {
-        RIGHT_SUPPRESSED.store(false, Ordering::SeqCst);
     }
 }
 
@@ -278,9 +241,6 @@ pub fn spawn_mouse_layer(
             }
 
             match event {
-                Ok(MouseMsg::BlankMenu { x, y }) => {
-                    let _ = wapp.emit("blank-context-menu", serde_json::json!({ "x": x, "y": y }));
-                }
                 Ok(MouseMsg::CloseMenu) => {
                     let _ = wapp.emit("close-context-menu", serde_json::json!({}));
                 }

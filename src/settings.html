@@ -147,6 +147,14 @@
     .hk-btn.err { border-color: var(--danger); color: var(--danger); border-style: solid; }
     @keyframes hk-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
     .btn.danger-text:hover { border-color: var(--danger); color: var(--danger); }
+    .btn:disabled { opacity: .38; cursor: not-allowed; }
+    .btn:disabled:hover { border-color: var(--border); color: inherit; }
+    .widget-manage-card { flex-wrap: wrap; }
+    .widget-manage-card .c-main { min-width: 170px; }
+    .widget-btns { display: flex; gap: 6px; align-items: center; flex-shrink: 0; margin-left: auto; }
+    .widget-state { display: inline-block; font-size: 10px; font-weight: 500; padding: 1px 7px; margin-left: 8px; border-radius: 99px; vertical-align: middle; background: rgba(127,127,127,.14); color: var(--text-2); border: 1px solid var(--border); }
+    .widget-state.on { background: rgba(52, 199, 137, .14); color: #16a34a; border-color: rgba(52, 199, 137, .3); }
+    .widget-note { font-size: 11.5px; color: var(--text-2); line-height: 1.6; margin: 2px 2px 10px; }
     .btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
     .btn.danger:hover { color: #fff; border-color: var(--danger); opacity: .9; }
     .card.danger-zone .c-ico { background: rgba(214, 69, 69, .12); }
@@ -366,7 +374,58 @@
       <!-- 功能格子 -->
       <div class="page" data-page="widgets">
         <div class="page-title">功能格子</div>
-        <div class="card" data-search="剪贴板 监听 历史 密码 隐私">
+        <div class="widget-note">在这里直接添加或删除桌面格子，状态与桌面实时同步。添加后会自动摆到桌面右侧，可再拖动到任意位置。</div>
+
+        <div class="card widget-manage-card" data-wtype="weather" data-search="天气 温度 城市 添加 删除 格子">
+          <div class="c-ico">🌤️</div>
+          <div class="c-main">
+            <div class="c-title">实时天气 <span class="widget-state">未添加</span></div>
+            <div class="c-sub">根据网络位置自动定位，数据来自 open-meteo，离线时使用缓存</div>
+          </div>
+          <div class="widget-btns">
+            <button class="btn primary widget-add">＋ 添加格子</button>
+            <button class="btn danger-text widget-del">删除</button>
+          </div>
+        </div>
+
+        <div class="card widget-manage-card" data-wtype="clipboard" data-search="剪贴板 历史 添加 删除 格子">
+          <div class="c-ico">📋</div>
+          <div class="c-main">
+            <div class="c-title">剪贴板 <span class="widget-state">未添加</span></div>
+            <div class="c-sub">自动记录复制历史、支持置顶与一键回填；敏感内容自动跳过</div>
+          </div>
+          <div class="widget-btns">
+            <button class="btn primary widget-add">＋ 添加格子</button>
+            <button class="btn danger-text widget-del">删除</button>
+          </div>
+        </div>
+
+        <div class="card widget-manage-card" data-wtype="todo" data-search="待办 清单 任务 添加 删除 格子">
+          <div class="c-ico">✅</div>
+          <div class="c-main">
+            <div class="c-title">待办清单 <span class="widget-state">未添加</span></div>
+            <div class="c-sub">随手添加任务、勾选完成、设置提醒时间</div>
+          </div>
+          <div class="widget-btns">
+            <button class="btn primary widget-add">＋ 添加格子</button>
+            <button class="btn danger-text widget-del">删除</button>
+          </div>
+        </div>
+
+        <div class="card widget-manage-card" data-wtype="note" data-search="随记 笔记 添加 删除 格子">
+          <div class="c-ico">📝</div>
+          <div class="c-main">
+            <div class="c-title">桌面随记 <span class="widget-state">未添加</span></div>
+            <div class="c-sub">随手记事、自动粘贴剪贴板、一键导出 Markdown</div>
+          </div>
+          <div class="widget-btns">
+            <button class="btn primary widget-add">＋ 添加格子</button>
+            <button class="btn danger-text widget-del">删除</button>
+          </div>
+        </div>
+
+        <div class="group-label">数据与行为</div>
+        <div class="card" data-search="剪贴板 监听 历史 密码 隐私 清空">
           <div class="c-ico">📋</div>
           <div class="c-main">
             <div class="c-title">剪贴板监听</div>
@@ -374,19 +433,26 @@
           </div>
           <button class="btn danger-text" id="btn-clear-clip">清空历史</button>
         </div>
-        <div class="card" data-search="随记 待办 天气 格子">
-          <div class="c-ico">📝</div>
-          <div class="c-main">
-            <div class="c-title">随记与待办</div>
-            <div class="c-sub">随记内容自动保存，可开启「自动粘贴剪贴板」；随记可一键导出为 Markdown 到「新建文件」</div>
-          </div>
-        </div>
-        <div class="card" data-search="天气 温度 城市">
+        <div class="card" data-search="天气 刷新 缓存 定位">
           <div class="c-ico">🌤️</div>
           <div class="c-main">
-            <div class="c-title">天气</div>
-            <div class="c-sub">根据网络位置自动定位，数据来自 open-meteo，离线时使用缓存</div>
+            <div class="c-title">天气数据</div>
+            <div class="c-sub">清除本地缓存后，天气格子会在下次刷新时重新定位并拉取最新数据</div>
           </div>
+          <button class="btn" id="btn-clear-weather">清除缓存</button>
+        </div>
+        <div class="card" style="align-items:flex-start;" data-search="天气 城市 经纬度 坐标 手动定位">
+          <div class="c-ico">📍</div>
+          <div class="c-main">
+            <div class="c-title">手动定位（自动定位失败时用）</div>
+            <div class="c-sub">填写纬度和经度，例如深圳 22.52 / 113.38；留空则恢复自动定位</div>
+            <div style="display:flex; gap:6px; margin-top:9px; flex-wrap:wrap;">
+              <input id="wx-city" placeholder="城市名（可选）" style="flex:1;min-width:110px;font-size:12px;padding:5px 8px;border-radius:7px;border:1px solid var(--border);background:var(--card-bg);color:inherit;outline:none;" />
+              <input id="wx-lat" placeholder="纬度" style="width:78px;font-size:12px;padding:5px 8px;border-radius:7px;border:1px solid var(--border);background:var(--card-bg);color:inherit;outline:none;" />
+              <input id="wx-lon" placeholder="经度" style="width:78px;font-size:12px;padding:5px 8px;border-radius:7px;border:1px solid var(--border);background:var(--card-bg);color:inherit;outline:none;" />
+            </div>
+          </div>
+          <button class="btn primary" id="btn-save-weather-loc">保存</button>
         </div>
       </div>
 
@@ -868,8 +934,10 @@
     document.getElementById('btn-clear-cache').addEventListener('click', async () => {
       if (!invoke) return;
       await invoke('clear_icon_cache').catch(() => {});
+      // 顺带把桌面 .lnk 的图标重新绑定到当前 exe，解决升级后快捷方式仍是旧图标
+      const fixed = await invoke('refresh_shortcut_icons').catch(() => 0);
       if (window.__TAURI__?.event) window.__TAURI__.event.emit('tray-action', 'refresh');
-      showToast('图标缓存已清理');
+      showToast(fixed ? `图标缓存已清理，已刷新 ${fixed} 个桌面快捷方式` : '图标缓存已清理');
     });
 
     document.getElementById('btn-reset').addEventListener('click', () => {
@@ -969,8 +1037,91 @@
 
     loadUninstallState();
 
+    // ===== 功能格子：添加 / 删除（状态与主窗口双向同步）=====
+    const WIDGET_KEYS = ['weather', 'clipboard', 'todo', 'note'];
+    const WIDGET_NAMES = { weather: '实时天气', clipboard: '剪贴板', todo: '待办清单', note: '桌面随记' };
+    function readWidgetStateFromStorage() {
+      const s = {};
+      try {
+        const raw = JSON.parse(localStorage.getItem('deskaura_boxes_v2') || '[]');
+        const arr = Array.isArray(raw) ? raw : (raw.boxes || []);
+        WIDGET_KEYS.forEach(w => { s[w] = arr.some(b => b && b.widgetType === w); });
+      } catch (_) { WIDGET_KEYS.forEach(w => { s[w] = false; }); }
+      return s;
+    }
+    let widgetStateCache = readWidgetStateFromStorage();
+    function applyWidgetState(next) {
+      if (next && typeof next === 'object') widgetStateCache = { ...widgetStateCache, ...next };
+      document.querySelectorAll('.widget-manage-card').forEach(card => {
+        const w = card.dataset.wtype;
+        const on = !!widgetStateCache[w];
+        const badge = card.querySelector('.widget-state');
+        if (badge) { badge.textContent = on ? '已添加' : '未添加'; badge.classList.toggle('on', on); }
+        const add = card.querySelector('.widget-add');
+        const del = card.querySelector('.widget-del');
+        if (add) add.disabled = on;
+        if (del) del.disabled = !on;
+      });
+    }
+    function emitWidgetToggle(w, enable) {
+      if (window.__TAURI__?.event) {
+        window.__TAURI__.event.emit('widget-toggle', { wtype: w, enable: !!enable });
+      }
+    }
+    document.querySelectorAll('.widget-manage-card').forEach(card => {
+      const w = card.dataset.wtype;
+      card.querySelector('.widget-add').addEventListener('click', () => {
+        if (widgetStateCache[w]) return;
+        applyWidgetState({ [w]: true });
+        emitWidgetToggle(w, true);
+        showToast(`已添加「${WIDGET_NAMES[w]}」格子`);
+      });
+      card.querySelector('.widget-del').addEventListener('click', () => {
+        if (!widgetStateCache[w]) return;
+        applyWidgetState({ [w]: false });
+        emitWidgetToggle(w, false);
+        showToast(`已删除「${WIDGET_NAMES[w]}」格子`);
+      });
+    });
+    applyWidgetState({});
+    if (window.__TAURI__?.event) window.__TAURI__.event.emit('widgets-state-request', {});
+
+    document.getElementById('btn-clear-weather').addEventListener('click', () => {
+      localStorage.removeItem('deskaura_weather_cache');
+      if (window.__TAURI__?.event) window.__TAURI__.event.emit('weather-refresh', true);
+      showToast('天气缓存已清除，正在重新获取');
+    });
+
+    // 手动天气坐标：两个窗口共享 localStorage，再广播一次让桌面立即重取
+    const wxCity = document.getElementById('wx-city');
+    const wxLat = document.getElementById('wx-lat');
+    const wxLon = document.getElementById('wx-lon');
+    try {
+      const saved = JSON.parse(localStorage.getItem('deskaura_weather_location') || 'null');
+      if (saved) { wxCity.value = saved.city || ''; wxLat.value = saved.lat ?? ''; wxLon.value = saved.lon ?? ''; }
+    } catch (_) {}
+    document.getElementById('btn-save-weather-loc').addEventListener('click', () => {
+      const lat = wxLat.value.trim(), lon = wxLon.value.trim();
+      if (lat === '' || lon === '') {
+        localStorage.removeItem('deskaura_weather_location');
+        showToast('已恢复自动定位');
+      } else if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon))) {
+        showToast('经纬度必须是数字');
+        return;
+      } else {
+        localStorage.setItem('deskaura_weather_location', JSON.stringify({ city: wxCity.value.trim(), lat, lon }));
+        showToast('已保存，天气格子正在重新获取');
+      }
+      localStorage.removeItem('deskaura_weather_cache');
+      if (window.__TAURI__?.event) window.__TAURI__.event.emit('weather-refresh', true);
+    });
+
     // 监听主窗口同步来的状态（例如主窗口里改了主题）
     if (listen) {
+      listen('widgets-state', (ev) => {
+        const p = ev.payload || {};
+        if (p.enabled) applyWidgetState(p.enabled);
+      });
       listen('settings-changed', (ev) => {
         const { key, value } = ev.payload || {};
         if (key === 'glassPreset') { selGlass.value = value; localStorage.setItem('deskaura_glass_preset', value); }

@@ -13,7 +13,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetWindowPos, ShowWindow, SystemParametersInfoW, WindowFromPoint, GWL_EXSTYLE, HWND_BOTTOM,
     HWND_TOPMOST, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
     SPI_GETWORKAREA, SMTO_ABORTIFHUNG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_RESTORE,
-    SW_SHOW, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WM_COMMAND, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    SW_SHOW, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WM_COMMAND, WM_CONTEXTMENU, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 static GUARD_CHILD_PID: AtomicU32 = AtomicU32::new(0);
@@ -200,6 +200,31 @@ pub fn is_desktop_surface_point(pt: POINT, own_hwnd: HWND) -> bool {
             cls.as_str(),
             "Progman" | "WorkerW" | "SHELLDLL_DefView" | "SysListView32"
         )
+    }
+}
+
+/// 在顶层呼出模式下，把空白处右键显式交给 Explorer 的桌面视图。
+/// 普通桌面模式不会经过这里：鼠标穿透后右键本就由 Explorer 直接接收。
+pub fn show_native_desktop_context_menu(screen_x: i32, screen_y: i32) -> bool {
+    unsafe {
+        let view = find_shell_view();
+        if view.0.is_null() {
+            return false;
+        }
+        let list = find_list_view(view);
+        let target = if list.0.is_null() { view } else { list };
+        let packed = ((screen_y as u16 as usize) << 16) | screen_x as u16 as usize;
+        let mut result = 0usize;
+        let sent = SendMessageTimeoutW(
+            target,
+            WM_CONTEXTMENU,
+            WPARAM(target.0 as usize),
+            LPARAM(packed as isize),
+            SMTO_ABORTIFHUNG,
+            1500,
+            Some(&mut result as *mut _ as *mut usize),
+        );
+        sent.0 != 0
     }
 }
 

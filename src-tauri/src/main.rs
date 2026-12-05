@@ -8,6 +8,7 @@ mod icons;
 mod models;
 mod mouse_hook;
 mod organizer;
+mod shortcut;
 
 use crate::desktop::{
     apply_virtual_screen_bounds, configure_desktop_layer, persist_icons_hidden_flag,
@@ -117,6 +118,15 @@ fn main() {
         .setup(move |app| {
             let window = app.get_webview_window("main").unwrap();
             let preview = is_preview_mode();
+
+            if !preview {
+                // 启动时把桌面快捷方式图标显式绑定到当前 exe，并刷新 Shell 图标缓存。
+                // 放在独立线程里做，COM 初始化不会干扰主线程，失败也不阻塞启动。
+                std::thread::spawn(|| {
+                    std::thread::sleep(Duration::from_millis(800));
+                    let _ = crate::shortcut::refresh_deskaura_shortcuts();
+                });
+            }
 
             if preview {
                 // 普通窗口：带边框、固定尺寸、可正常点击，不参与桌面层级
@@ -332,6 +342,8 @@ fn main() {
             commands::update_hit_rects,
             commands::set_context_menu_open,
             commands::set_interacting,
+            commands::show_native_desktop_menu_at_cursor,
+            commands::refresh_shortcut_icons,
             commands::focus_window,
             commands::clear_icon_cache,
             commands::create_new_file_folder,

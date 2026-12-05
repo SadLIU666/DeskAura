@@ -4,9 +4,18 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.1_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.1/DeskAura_0.7.1_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.1_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.1/DeskAura_0.7.1_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.2_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.2/DeskAura_0.7.2_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.2_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.2/DeskAura_0.7.2_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.2 更新内容
+
+- **空白桌面与原生图标的右键改回系统自带菜单**：鼠标钩子不再吞掉 `WM_RBUTTONDOWN/UP`，普通桌面模式下右键直接穿透到 Explorer；顶层呼出（Peek）模式则由后端把 `WM_CONTEXTMENU` 转交给桌面视图，同样弹出系统菜单。DeskAura 自定义菜单只保留给盒子内的图标与标题栏
+- **修复桌面快捷方式一直是旧图标**：Tauri/NSIS 建 `.lnk` 时不写图标路径，Windows 缓存不失效就一直显示旧图标。现在启动时用 Shell COM 把 Desktop / 公共桌面上指向 `deskaura.exe` 的快捷方式图标显式绑定到目标 exe 并重写 `.lnk`，再广播 `SHCNE_ASSOCCHANGED` 刷新图标缓存；设置 → 数据与备份 → 清理图标缓存也会顺带做一次
+- **功能格子开关搬进设置页**：设置 → 功能格子下，天气 / 剪贴板 / 待办 / 随记各有一张卡片，明确的「添加格子」「删除」按钮和「已添加 / 未添加」状态，与主窗口通过事件双向同步，不用再去找隐藏的旧弹窗
+- **修复天气格子「点了没反应」**：无数据时提示写的是「点击右上刷新」，但那个状态下根本没有刷新按钮；现在提示下面直接放可点的「重新获取」。同时给定位与天气请求加 4s / 8s 超时，避免网络挂住时永远停在「正在获取…」，并支持在设置页手动填写城市与经纬度
+- **DIY 设置全部支持实时预览**：背景颜色、不透明度、边框圆角、极简模式、盒子名称与图标在拖动时同时更新弹窗顶部的预览卡片和桌面上的真实盒子；取消（按钮 / 点遮罩 / ESC）按完整快照还原，不会再出现「预览变了但没保存」的残留
+- 清理：移除已不可达的桌面空白自定义菜单（新建 / 整理 / 显隐等功能在顶部控制栏与设置页均有入口）
 
 ## v0.7.1 更新内容
 
