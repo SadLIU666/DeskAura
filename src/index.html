@@ -456,10 +456,14 @@
     from { opacity: 0; transform: scale(0.92); }
     to { opacity: 1; transform: scale(1); }
   }
-  .ctx-item { padding: 7px 12px; font-size: 12px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 8px; transition: background 0.12s ease; }
+  .ctx-item { padding: 7px 12px; font-size: 12px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 12px; justify-content: space-between; transition: background 0.12s ease; }
   .ctx-item:hover { background: linear-gradient(90deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.08)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18); }
   .ctx-item.danger { color: #fca5a5; }
   .ctx-item.danger:hover { background: rgba(239, 68, 68, 0.28); }
+  .ctx-item.disabled { opacity: 0.38; cursor: default; }
+  .ctx-item.disabled:hover { background: transparent; box-shadow: none; }
+  .ctx-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ctx-hint { flex: none; font-size: 10px; letter-spacing: 0.3px; color: rgba(255, 255, 255, 0.42); }
   .ctx-sep { height: 1px; background: rgba(255, 255, 255, 0.1); margin: 3px 6px; }
   /* DIY 实时预览卡片：滑杆拖动时同步反映底色 / 不透明度 / 圆角 / 名称 */
   .diy-preview-box { margin-top:8px; padding:12px 14px; border:1px solid rgba(255,255,255,0.14); box-shadow: inset 0 1px 0 rgba(255,255,255,0.14), 0 10px 26px rgba(0,0,0,0.32); min-height:84px; transition: background 0.12s ease, border-radius 0.12s ease; }
@@ -1853,6 +1857,8 @@
           card.addEventListener('mousedown', (e) => {
             if (e.button !== 0) return;
             e.stopPropagation();
+            // 让窗口拿到键盘焦点，选中后的 Ctrl+C / F2 / Delete 才会生效
+            if (invoke) invoke('focus_window').catch(() => {});
             startPointerIconDrag(e, item, box, card, list);
           });
 
@@ -1868,6 +1874,8 @@
           card.addEventListener('contextmenu', (e) => {
             e.preventDefault();
             e.stopPropagation();
+            if (invoke) invoke('focus_window').catch(() => {});
+            refreshClipboardFiles();
             if (!selectedPaths.has(item.path)) {
               selectedPaths.clear();
               selectedPaths.add(item.path);
@@ -2572,10 +2580,21 @@
 
   const ctxMenu = document.getElementById('ctx-menu');
   let menuFireAt = 0;
-  function menuAction(label, fn, isDanger = false) {
+  // opts 可以传 true（兼容旧的危险项写法）或 { danger, hint, disabled }
+  function menuAction(label, fn, opts = false) {
+    const o = (opts && typeof opts === 'object') ? opts : { danger: !!opts };
     const div = document.createElement('div');
-    div.className = 'ctx-item' + (isDanger ? ' danger' : '');
-    div.textContent = label;
+    div.className = 'ctx-item' + (o.danger ? ' danger' : '') + (o.disabled ? ' disabled' : '');
+    const labelEl = document.createElement('span');
+    labelEl.className = 'ctx-label';
+    labelEl.textContent = label;
+    div.appendChild(labelEl);
+    if (o.hint) {
+      const hintEl = document.createElement('span');
+      hintEl.className = 'ctx-hint';
+      hintEl.textContent = o.hint;
+      div.appendChild(hintEl);
+    }
     let fired = false;
     // 关键：菜单项必须在 pointerdown 就执行动作。窗口是按命中矩形做鼠标穿透的，
     // 一旦菜单被收起 / 窗口切成穿透，mouseup 会落空，click 事件根本不会生成 ——
@@ -2583,6 +2602,7 @@
     const fire = (e) => {
       e.preventDefault();
       e.stopPropagation();
+      if (div.classList.contains('disabled')) return; // 状态可变，动态判断
       if (fired) return;
       fired = true;
       menuFireAt = Date.now();
@@ -2592,6 +2612,7 @@
     div.addEventListener('pointerdown', fire);
     div.addEventListener('click', fire);
     ctxMenu.appendChild(div);
+    return div;
   }
   function menuSep() {
     const sep = document.createElement('div'); sep.className = 'ctx-sep'; ctxMenu.appendChild(sep);
@@ -2650,76 +2671,182 @@
     hideContextMenu();
   });
 
-  function showContextMenu(x, y, item, currentBox) {
-    ctxMenu.innerHTML = '';
-    const batchPaths = selectedPaths.has(item.path) && selectedPaths.size > 1
-      ? Array.from(selectedPaths)
-      : [item.path];
-    const isBatch = batchPaths.length > 1;
-
-    if (isBatch) {
-      menuAction(`🚀 批量打开 (${batchPaths.length} 项)`, () => {
-        if (invoke) batchPaths.forEach(p => invoke('open_item', { path: p }));
-      });
-    } else {
-      menuAction('🚀 打开', () => invoke && invoke('open_item', { path: item.path }));
-      if (item.is_dir && currentBox.portalPath) {
-        menuAction('📂 在系统资源管理器中打开', () => invoke && invoke('open_item', { path: item.path }));
-      }
-      if (!item.is_dir && ['exe', 'lnk', 'bat', 'cmd', 'msi'].includes(item.ext)) {
-        menuAction('🛡️ 以管理员身份运行', () => invoke && invoke('open_as_admin', { path: item.path }));
-      }
-      menuAction('📍 定位所在文件夹', () => invoke && invoke('reveal_in_explorer', { path: item.path }));
-      menuAction('✏️ 重命名', () => openRenameModal(item));
+  // ================= 盒内文件动作（对齐主流文件管理器） =================
+  const FILE_KINDS = {
+    image:  ['png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp', 'tif', 'tiff', 'ico', 'avif', 'svg', 'heic'],
+    zip:    ['zip'],
+    text:   ['txt', 'md', 'log', 'json', 'csv', 'ini', 'xml', 'yml', 'yaml', 'js', 'ts', 'jsx', 'tsx', 'py', 'html', 'htm', 'css', 'scss', 'bat', 'cmd', 'ps1', 'sh', 'toml', 'sql', 'conf', 'rs', 'java', 'c', 'cpp', 'h'],
+    doc:    ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'rtf', 'odt'],
+    media:  ['mp4', 'mkv', 'avi', 'mov', 'wmv', 'flv', 'webm', 'mp3', 'wav', 'flac', 'm4a', 'aac', 'ogg'],
+    exec:   ['exe', 'lnk', 'bat', 'cmd', 'msi', 'url', 'scr'],
+  };
+  // 一个文件可以属于多类：.bat / .cmd 既是脚本文本，也是可执行程序
+  function kindOf(item) {
+    if (item.is_dir) return ['dir'];
+    const ext = String(item.ext || '').toLowerCase().replace(/^\./, '')
+      || String(item.name || '').split('.').pop().toLowerCase();
+    const kinds = [];
+    for (const k of ['image', 'zip', 'text', 'doc', 'media', 'exec']) {
+      if (FILE_KINDS[k].includes(ext)) kinds.push(k);
     }
+    return kinds.length ? kinds : ['other'];
+  }
+  let fileClipboard = { paths: [], cut: false };
 
-    if (!currentBox.portalPath) {
+  async function runBackend(cmd, args, okMsg) {
+    if (!invoke) { showToast('当前环境不支持该操作'); return null; }
+    try {
+      const r = await invoke(cmd, args);
+      if (okMsg) showToast(typeof okMsg === 'function' ? okMsg(r) : okMsg);
+      return r;
+    } catch (e) {
+      showToast('操作失败：' + (e && e.message ? e.message : e));
+      return undefined;
+    }
+  }
+  async function copyFiles(paths, cut) {
+    const n = await runBackend('copy_files_to_clipboard', { paths, cut });
+    if (n === undefined) return;
+    fileClipboard = { paths: [...paths], cut };
+    syncPasteMenuItem();
+    showToast(cut ? `已剪切 ${n} 项 · 粘贴后原文件会移动` : `已复制 ${n} 项 · 可直接到资源管理器粘贴`);
+  }
+  async function pasteFiles(targetDir) {
+    const n = await runBackend('paste_clipboard_files', { targetDir: targetDir || null });
+    if (n === undefined) return;
+    fileClipboard = { paths: [], cut: false };
+    showToast(`已粘贴 ${n} 项到${targetDir ? '当前文件夹' : '桌面'}`);
+    await init();
+  }
+  // 剪贴板状态异步到达时，只更新「粘贴」这一项，不重建整个菜单
+  function syncPasteMenuItem() {
+    const el = ctxMenu.querySelector('.ctx-item[data-act="paste"]');
+    if (!el) return;
+    const has = fileClipboard.paths.length > 0;
+    el.classList.toggle('disabled', !has);
+    const lbl = el.querySelector('.ctx-label');
+    if (lbl) lbl.textContent = lbl.textContent.replace(/（移动）$/, '') + (fileClipboard.cut ? '（移动）' : '');
+  }
+  async function copyTextToClipboard(text, okMsg) {
+    await runBackend('write_clipboard_text', { text }, okMsg);
+  }
+  async function refreshClipboardFiles() {
+    if (!invoke) return;
+    try {
+      const r = await invoke('get_clipboard_files');
+      // 读到空列表时保留前端缓存：可能是别的程序短暂占用了剪贴板，
+      // 也可能是刚在 DeskAura 里复制完；误清缓存会让「粘贴」被置灰
+      if (r && Array.isArray(r.paths) && (r.paths.length > 0 || fileClipboard.paths.length === 0)) {
+        fileClipboard = { paths: r.paths, cut: !!r.cut };
+        syncPasteMenuItem();
+      }
+    } catch (_) {} // 剪贴板被别的程序短暂占用时沿用上次缓存
+  }
+  function baseName(p) { return String(p || '').split(/[\\/]/).pop() || ''; }
+  async function trashPaths(paths, okMsg) {
+    if (!invoke) return;
+    let n = 0;
+    for (const p of paths) {
+      try { await invoke('trash_item', { path: p }); n++; } catch (_) {}
+    }
+    if (n > 0) { showToast(okMsg); clearSelection(); await init(); }
+    else showToast('删除失败，文件可能正在被占用');
+  }
+  function findItemByPath(p) {
+    const all = [...desktopItems];
+    Object.keys(portalCache).forEach(k => {
+      const list = portalCache[k];
+      if (Array.isArray(list)) all.push(...list);
+    });
+    return all.find(i => i && i.path === p) || { path: p, name: baseName(p) };
+  }
+
+  function showContextMenu(x, y, item, currentBox) {
+    try {
+      ctxMenu.innerHTML = '';
+      const batchPaths = selectedPaths.has(item.path) && selectedPaths.size > 1
+        ? Array.from(selectedPaths)
+        : [item.path];
+      const isBatch = batchPaths.length > 1;
+      const kinds = kindOf(item);
+      const is = (k) => kinds.includes(k);
+      const name = item.name || baseName(item.path);
+      const count = isBatch ? ` (${batchPaths.length} 项)` : '';
+      // 传送门盒子有真实目录，普通分类盒子粘贴到桌面
+      const targetDir = currentBox.portalPath ? getActivePortalDir(currentBox) : '';
+
+      // ---- 打开 / 文件类型专属 ----
+      if (isBatch) {
+        menuAction(`🚀 批量打开${count}`, () => batchPaths.forEach(p => invoke && invoke('open_item', { path: p })), { hint: 'Enter' });
+      } else {
+        if (is('dir')) {
+          menuAction('📂 打开文件夹', () => invoke && invoke('open_item', { path: item.path }), { hint: 'Enter' });
+        } else {
+          menuAction(is('media') ? '▶️ 播放 / 打开' : '🚀 打开', () => invoke && invoke('open_item', { path: item.path }), { hint: 'Enter' });
+        }
+        if (is('exec')) menuAction('🛡️ 以管理员身份运行', () => runBackend('open_as_admin', { path: item.path }));
+        if (is('text')) menuAction('📝 用记事本打开', () => runBackend('open_with_notepad', { path: item.path }));
+        if (is('image') || is('doc') || is('text')) menuAction('🖨️ 打印', () => runBackend('print_item', { path: item.path }));
+        if (is('image')) menuAction('🖼️ 设为桌面壁纸', () => runBackend('set_desktop_wallpaper', { path: item.path }, '已设为桌面壁纸'));
+        if (is('zip')) {
+          menuAction(`📦 解压到「${name.replace(/\.zip$/i, '')}」`, async () => {
+            const d = await runBackend('extract_archive', { path: item.path });
+            if (d) { showToast('已解压到：' + baseName(d)); await init(); }
+          });
+        }
+      }
+
+      // ---- 定位 / 剪贴板 ----
       menuSep();
-      boxes.filter(b => (!b.widgetType || b.widgetType === 'files') && !b.portalPath && b.id !== currentBox.id).forEach(targetBox => {
-        menuAction(`➡️ 移至「${targetBox.title}」${isBatch ? ` (${batchPaths.length}项)` : ''}`, () => {
-          batchPaths.forEach(p => { manualMap[p] = targetBox.id; });
-          saveState();
-          renderDesktop(document.getElementById('search-input').value);
+      menuAction('📍 定位所在文件夹', () => invoke && invoke('reveal_in_explorer', { path: item.path }));
+      menuAction(`📋 复制${count}`, () => copyFiles(batchPaths, false), { hint: 'Ctrl+C' });
+      menuAction(`✂️ 剪切${count}`, () => copyFiles(batchPaths, true), { hint: 'Ctrl+X' });
+      const pasteItem = menuAction(`📄 粘贴到${targetDir ? '当前文件夹' : '桌面'}${fileClipboard.cut ? '（移动）' : ''}`,
+        () => pasteFiles(targetDir),
+        { hint: 'Ctrl+V', disabled: fileClipboard.paths.length === 0 });
+      pasteItem.dataset.act = 'paste';
+      if (isBatch) {
+        menuAction(`🔗 复制 ${batchPaths.length} 个路径`, () => copyTextToClipboard(batchPaths.join('\n'), '已复制全部路径'));
+      } else {
+        menuAction('🔗 复制文件路径', () => copyTextToClipboard(item.path, '已复制文件路径'));
+        if (is('text')) menuAction('📃 复制文件内容', () => runBackend('copy_text_file_content', { path: item.path }, n => `已复制 ${n} 个字符`));
+      }
+
+      // ---- 组织 ----
+      menuSep();
+      if (!isBatch) menuAction('✏️ 重命名', () => openRenameModal(item), { hint: 'F2' });
+      if (!currentBox.portalPath) {
+        boxes.filter(b => (!b.widgetType || b.widgetType === 'files') && !b.portalPath && b.id !== currentBox.id).forEach(targetBox => {
+          menuAction(`➡️ 移至「${targetBox.title}」${count}`, () => {
+            batchPaths.forEach(p => { manualMap[p] = targetBox.id; });
+            saveState();
+            renderDesktop(document.getElementById('search-input').value);
+          });
         });
-      });
-      boxes.filter(b => (!b.widgetType || b.widgetType === 'files') && b.portalPath).forEach(portalBox => {
-        menuAction(`📦 移入传送门「${portalBox.title}」${isBatch ? ` (${batchPaths.length}项)` : ''}`, async () => {
-          if (invoke) {
+        boxes.filter(b => (!b.widgetType || b.widgetType === 'files') && b.portalPath).forEach(portalBox => {
+          menuAction(`📦 移入传送门「${portalBox.title}」${count}`, async () => {
             const destDir = getActivePortalDir(portalBox);
             let okCount = 0;
             for (const p of batchPaths) {
               try { await invoke('move_item_to_folder', { srcPath: p, targetDir: destDir }); okCount++; } catch (_) {}
             }
-            if (okCount > 0) {
-              showToast(`已将 ${okCount} 个项目移入「${portalBox.title}」`);
-              clearSelection();
-              await init();
-            } else {
-              showToast('移动失败');
-            }
-          }
+            if (okCount > 0) { showToast(`已将 ${okCount} 个项目移入「${portalBox.title}」`); clearSelection(); await init(); }
+            else showToast('移动失败');
+          });
         });
-      });
-    }
-
-    menuSep();
-    menuAction(`🗑️ 移入回收站${isBatch ? ` (${batchPaths.length}项)` : ''}`, async () => {
-      if (invoke) {
-        let delCount = 0;
-        for (const p of batchPaths) {
-          try { await invoke('trash_item', { path: p }); delCount++; } catch (_) {}
-        }
-        if (delCount > 0) {
-          showToast(isBatch ? `已将 ${delCount} 个项目移入回收站` : `已将「${item.name}」移入回收站`);
-          clearSelection();
-          await init();
-        } else {
-          showToast('删除失败');
-        }
       }
-    }, true);
 
-    openMenuAt(x, y);
+      // ---- 属性 / 删除 ----
+      menuSep();
+      if (!isBatch) menuAction('ℹ️ 属性', () => runBackend('show_item_properties', { path: item.path }), { hint: 'Alt+Enter' });
+      menuAction(`🗑️ 移入回收站${count}`,
+        () => trashPaths(batchPaths, isBatch ? `已将 ${batchPaths.length} 项移入回收站` : `已将「${name}」移入回收站`),
+        { danger: true, hint: 'Delete' });
+
+      openMenuAt(x, y);
+    } catch (e) {
+      showToast('菜单加载失败：' + e);
+    }
   }
 
   function hideContextMenu() {
@@ -2914,7 +3041,23 @@
       else if (selectedPaths.size > 0) clearSelection();
       else if (isPeeking) { if (invoke) invoke('set_peek_mode', { peek: false }); setPeekUI(false); }
       else if (searchBar.classList.contains('active')) { if (searchInput.value) { searchInput.value = ''; renderDesktop(''); syncSearchTextState(); } else hideSearch(); }
+      return;
     }
+    // 选中图标后的标准文件快捷键；输入框 / 弹窗内不接管，避免抢走文本复制
+    const el = e.target;
+    const typing = el && ((el.matches && el.matches('input, textarea, [contenteditable="true"]'))
+      || (el.closest && el.closest('.w-input, .note-area, #search-bar')));
+    if (typing || modalOpen || !invoke) return;
+    const paths = Array.from(selectedPaths);
+    const ctrl = e.ctrlKey || e.metaKey;
+    const key = String(e.key).toLowerCase();
+    if (ctrl && key === 'c' && paths.length) { e.preventDefault(); copyFiles(paths, false); }
+    else if (ctrl && key === 'x' && paths.length) { e.preventDefault(); copyFiles(paths, true); }
+    else if (ctrl && key === 'v') { e.preventDefault(); pasteFiles(''); }
+    else if (e.altKey && e.key === 'Enter' && paths.length === 1) { e.preventDefault(); runBackend('show_item_properties', { path: paths[0] }); }
+    else if (e.key === 'F2' && paths.length === 1) { e.preventDefault(); openRenameModal(findItemByPath(paths[0])); }
+    else if (e.key === 'Delete' && paths.length) { e.preventDefault(); trashPaths(paths, `已将 ${paths.length} 项移入回收站`); }
+    else if (e.key === 'Enter' && paths.length === 1) { e.preventDefault(); invoke('open_item', { path: paths[0] }).catch(() => {}); }
   });
 
   let resizeTimer = null;

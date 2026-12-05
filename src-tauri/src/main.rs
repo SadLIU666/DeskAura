@@ -3,6 +3,7 @@
 mod clipboard_watch;
 mod commands;
 mod desktop;
+mod file_actions;
 mod hotkeys;
 mod icons;
 mod models;
@@ -331,6 +332,15 @@ fn main() {
             commands::trash_item,
             commands::reveal_in_explorer,
             commands::move_item_to_folder,
+            file_actions::copy_files_to_clipboard,
+            file_actions::get_clipboard_files,
+            file_actions::paste_clipboard_files,
+            file_actions::copy_text_file_content,
+            file_actions::show_item_properties,
+            file_actions::print_item,
+            file_actions::open_with_notepad,
+            file_actions::set_desktop_wallpaper,
+            file_actions::extract_archive,
             commands::export_config_json,
             commands::import_config_json,
             commands::toggle_native_desktop_icons,
