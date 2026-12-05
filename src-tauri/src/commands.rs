@@ -1,5 +1,6 @@
-use crate::desktop::{native_desktop_icons_actually_visible, set_native_desktop_icons_visible, set_window_peek_mode};
-use crate::icons::{extract_native_icon, save_disk_cache};
+use crate::clipboard_watch::{set_clipboard_watch_enabled, write_clipboard_unicode_text};
+use crate::desktop::{native_desktop_icons_actually_visible, persist_icons_hidden_flag, set_native_desktop_icons_visible, set_window_peek_mode};
+use crate::icons::{extract_native_icon, save_disk_cache_async};
 use crate::models::{AppState, DesktopItem, HitRect, IconCacheEntry};
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -12,10 +13,14 @@ use std::process::Command;
 use std::sync::atomic::Ordering;
 use std::time::UNIX_EPOCH;
 use tauri::State;
-use windows::core::PCWSTR;
-use windows::Win32::Foundation::{BOOL, HWND};
+use windows::core::{w, PCWSTR};
+use windows::Win32::Foundation::{BOOL, ERROR_SUCCESS, HWND};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_APARTMENTTHREADED,
+};
+use windows::Win32::System::Registry::{
+    RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
+    HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ,
 };
 use windows::Win32::UI::Shell::{
     FileOpenDialog, IFileOpenDialog, SHFileOperationW, ShellExecuteW, FOF_ALLOWUNDO,
@@ -52,6 +57,7 @@ pub fn set_peek_mode(window: tauri::WebviewWindow, peek: bool, state: State<AppS
 #[tauri::command]
 pub fn toggle_native_desktop_icons(hide: bool, state: State<AppState>) -> bool {
     state.desktop_icons_hidden.store(hide, Ordering::SeqCst);
+    persist_icons_hidden_flag(hide);
     set_native_desktop_icons_visible(!hide);
     hide
 }
@@ -59,7 +65,7 @@ pub fn toggle_native_desktop_icons(hide: bool, state: State<AppState>) -> bool {
 #[tauri::command]
 pub fn get_native_desktop_icons_hidden(state: State<AppState>) -> bool {
     if state.desktop_icons_hidden.load(Ordering::SeqCst) {
-        native_desktop_icons_actually_visible() == false
+        !native_desktop_icons_actually_visible()
     } else {
         false
     }
@@ -67,49 +73,65 @@ pub fn get_native_desktop_icons_hidden(state: State<AppState>) -> bool {
 
 #[tauri::command]
 pub fn get_autostart() -> bool {
-    Command::new("reg")
-        .args([
-            "query",
-            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
-            "/v",
-            "DeskAura",
-        ])
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
+    unsafe {
+        let mut hkey = HKEY::default();
+        let subkey = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
+        if RegOpenKeyExW(HKEY_CURRENT_USER, subkey, 0, KEY_READ, &mut hkey) != ERROR_SUCCESS {
+            return false;
+        }
+        let mut size = 0u32;
+        let exists = RegQueryValueExW(
+            hkey,
+            w!("DeskAura"),
+            None,
+            None,
+            None,
+            Some(&mut size),
+        ) == ERROR_SUCCESS
+            && size > 0;
+        let _ = RegCloseKey(hkey);
+        exists
+    }
 }
 
 #[tauri::command]
 pub fn set_autostart(enable: bool) -> Result<bool, String> {
-    if enable {
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let val = format!("\"{}\"", exe.to_string_lossy());
-        Command::new("reg")
-            .args([
-                "add",
-                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
-                "/v",
-                "DeskAura",
-                "/t",
-                "REG_SZ",
-                "/d",
-                &val,
-                "/f",
-            ])
-            .output()
-            .map_err(|e| e.to_string())?;
-        Ok(true)
-    } else {
-        let _ = Command::new("reg")
-            .args([
-                "delete",
-                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
-                "/v",
-                "DeskAura",
-                "/f",
-            ])
-            .output();
-        Ok(false)
+    unsafe {
+        let subkey = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
+        let mut hkey = HKEY::default();
+        let status = RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            subkey,
+            0,
+            None,
+            REG_OPTION_NON_VOLATILE,
+            KEY_WRITE,
+            None,
+            &mut hkey,
+            None,
+        );
+        if status != ERROR_SUCCESS {
+            return Err(format!("打开注册表失败 (错误码 {})", status.0));
+        }
+        if enable {
+            let exe = std::env::current_exe().map_err(|e| {
+                let _ = RegCloseKey(hkey);
+                e.to_string()
+            })?;
+            let val = format!("\"{}\"", exe.to_string_lossy());
+            let wide: Vec<u16> = val.encode_utf16().chain(std::iter::once(0)).collect();
+            let bytes = std::slice::from_raw_parts(wide.as_ptr() as *const u8, wide.len() * 2);
+            let set_res = RegSetValueExW(hkey, w!("DeskAura"), 0, REG_SZ, Some(bytes));
+            let _ = RegCloseKey(hkey);
+            if set_res != ERROR_SUCCESS {
+                return Err(format!("写入自启动项失败 (错误码 {})", set_res.0));
+            }
+            Ok(true)
+        } else {
+            let _ = RegDeleteValueW(hkey, w!("DeskAura"));
+            let _ = RegCloseKey(hkey);
+            Ok(false)
+        }
     }
 }
 
@@ -202,6 +224,7 @@ pub fn create_new_file_folder(base_dir: String, kind: String) -> Result<String, 
 
 #[tauri::command]
 pub fn quit_app(app: tauri::AppHandle) {
+    persist_icons_hidden_flag(false);
     set_native_desktop_icons_visible(true);
     app.exit(0);
 }
@@ -271,7 +294,7 @@ fn scan_directories(dirs_to_scan: Vec<PathBuf>, state: &State<AppState>) -> Vec<
 
     if cache_dirty {
         if let Some(ref cache) = cache_guard {
-            save_disk_cache(&state.cache_file, cache);
+            save_disk_cache_async(state.cache_file.clone(), (**cache).clone());
         }
     }
 
@@ -361,7 +384,8 @@ pub fn rename_item(src_path: String, new_name: String) -> Result<String, String>
 
 #[tauri::command]
 pub fn trash_item(path: String) -> Result<(), String> {
-    let mut wide: Vec<u16> = path.encode_utf16().collect();
+    let norm = path.replace('/', "\\");
+    let mut wide: Vec<u16> = norm.encode_utf16().collect();
     wide.push(0);
     wide.push(0);
     unsafe {
@@ -384,6 +408,9 @@ pub fn trash_item(path: String) -> Result<(), String> {
 }
 
 fn shell_execute(path: &str, verb: &str) -> Result<(), String> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+    }
     let wide_path: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
     let wide_verb: Vec<u16> = verb.encode_utf16().chain(std::iter::once(0)).collect();
     let result = unsafe {
@@ -472,3 +499,37 @@ pub fn check_bundle_folder(base_dir: String) -> Option<String> {
     Some(folder.to_string_lossy().to_string())
 }
 
+
+#[tauri::command]
+pub fn set_clipboard_watch(enable: bool) -> bool {
+    set_clipboard_watch_enabled(enable);
+    enable
+}
+
+#[tauri::command]
+pub fn write_clipboard_text(text: String) -> Result<(), String> {
+    write_clipboard_unicode_text(&text)
+}
+
+#[tauri::command]
+pub fn save_note_to_bundle(title: String, content: String) -> Result<String, String> {
+    let root = dirs::desktop_dir().ok_or("无法获取桌面目录")?;
+    let folder = ensure_bundle_folder(&root)?;
+    let safe_title: String = title
+        .chars()
+        .map(|c| if "\\/:*?\"<>|".contains(c) { '_' } else { c })
+        .collect();
+    let stem = if safe_title.trim().is_empty() {
+        "桌面随记".to_string()
+    } else {
+        safe_title.trim().to_string()
+    };
+    let mut file = folder.join(format!("{}.md", stem));
+    let mut idx = 2;
+    while file.exists() {
+        file = folder.join(format!("{} ({}).md", stem, idx));
+        idx += 1;
+    }
+    fs::write(&file, content).map_err(|e| e.to_string())?;
+    Ok(file.to_string_lossy().to_string())
+}

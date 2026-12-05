@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod clipboard_watch;
 mod commands;
 mod desktop;
 mod icons;
@@ -7,11 +8,13 @@ mod models;
 mod organizer;
 
 use crate::desktop::{
-    apply_virtual_screen_bounds, configure_desktop_layer, set_native_desktop_icons_visible,
-    set_window_peek_mode,
+    apply_virtual_screen_bounds, configure_desktop_layer, is_desktop_surface_point,
+    persist_icons_hidden_flag, recover_if_dirty_shutdown, run_watchdog_if_requested,
+    set_native_desktop_icons_visible, set_window_peek_mode,
 };
 use crate::icons::{get_cache_file_path, load_disk_cache};
 use crate::models::{AppState, HitRect};
+use crate::clipboard_watch::spawn_clipboard_listener;
 use crate::organizer::spawn_auto_organizer;
 use notify::{RecommendedWatcher, Watcher};
 use serde_json::json;
@@ -23,22 +26,51 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, PhysicalPosition, RunEvent};
 use windows::core::w;
-use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND, POINT};
+use windows::Win32::Foundation::{BOOL, CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HWND, POINT};
+use windows::Win32::System::Console::SetConsoleCtrlHandler;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, RegisterHotKey, VK_RBUTTON, MOD_ALT, MOD_NOREPEAT,
+    GetAsyncKeyState, RegisterHotKey, UnregisterHotKey, VK_RBUTTON, MOD_ALT, MOD_NOREPEAT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    PeekMessageW, GetCursorPos, MSG, PM_REMOVE, WM_HOTKEY,
+    GetCursorPos, PeekMessageW, MSG, PM_REMOVE, WM_HOTKEY,
 };
 
+unsafe extern "system" fn console_ctrl_handler(_ctrl_type: u32) -> BOOL {
+    persist_icons_hidden_flag(false);
+    set_native_desktop_icons_visible(true);
+    BOOL(0)
+}
+
 fn main() {
+    if run_watchdog_if_requested() {
+        return;
+    }
+
+    let prev_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        persist_icons_hidden_flag(false);
+        set_native_desktop_icons_visible(true);
+        prev_hook(info);
+    }));
+
     unsafe {
-        let _ = CreateMutexW(None, true, w!("Local\\DeskAura_SingleInstance_Mutex"));
+        let _ = SetConsoleCtrlHandler(Some(console_ctrl_handler), true);
+    }
+
+    let mutex_handle = unsafe {
+        let h = CreateMutexW(None, true, w!("Local\\DeskAura_SingleInstance_Mutex"));
         if GetLastError() == ERROR_ALREADY_EXISTS {
+            if let Ok(valid) = h {
+                let _ = CloseHandle(valid);
+            }
             return;
         }
-    }
+        h.ok()
+    };
+
+    // 若上次被强杀/崩溃导致桌面图标仍隐藏，启动时自动恢复基线
+    let _ = recover_if_dirty_shutdown();
 
     let hit_rects = Arc::new(Mutex::new(Vec::<HitRect>::new()));
     let hit_rects_for_thread = Arc::clone(&hit_rects);
@@ -46,6 +78,7 @@ fn main() {
     let interacting_for_thread = Arc::clone(&is_interacting);
     let is_peeking = Arc::new(AtomicBool::new(false));
     let peeking_for_thread = Arc::clone(&is_peeking);
+    let peeking_for_auto = Arc::clone(&is_peeking);
 
     let cache_file = get_cache_file_path();
     let initial_cache = load_disk_cache(&cache_file);
@@ -75,7 +108,16 @@ fn main() {
             let last_emit = Arc::new(Mutex::new(Instant::now() - Duration::from_secs(5)));
             if let Ok(watcher) = RecommendedWatcher::new(
                 move |res: notify::Result<notify::Event>| {
-                    if res.is_ok() {
+                    if let Ok(ev) = res {
+                        let relevant = ev.paths.iter().any(|p| {
+                            p.file_name()
+                                .and_then(|n| n.to_str())
+                                .map(|n| !n.eq_ignore_ascii_case("desktop.ini") && !n.starts_with('.'))
+                                .unwrap_or(true)
+                        });
+                        if !relevant {
+                            return;
+                        }
                         if let Ok(mut guard) = last_emit.lock() {
                             if guard.elapsed() > Duration::from_millis(450) {
                                 *guard = Instant::now();
@@ -92,7 +134,12 @@ fn main() {
                 };
             }
 
-            spawn_auto_organizer(app.handle().clone(), Arc::clone(&hidden_for_auto));
+            spawn_auto_organizer(
+                app.handle().clone(),
+                Arc::clone(&hidden_for_auto),
+                peeking_for_auto,
+            );
+            spawn_clipboard_listener(app.handle().clone());
 
             let app_handle_hk = app.handle().clone();
             let win_hk = window.clone();
@@ -176,6 +223,7 @@ fn main() {
                         let state = app.state::<AppState>();
                         let next = !state.desktop_icons_hidden.load(Ordering::SeqCst);
                         state.desktop_icons_hidden.store(next, Ordering::SeqCst);
+                        persist_icons_hidden_flag(next);
                         set_native_desktop_icons_visible(!next);
                         let _ = app.emit("desktop-icons-state", next);
                     }
@@ -186,6 +234,7 @@ fn main() {
                         let _ = app.emit("tray-action", "open_bundle");
                     }
                     "quit" => {
+                        persist_icons_hidden_flag(false);
                         set_native_desktop_icons_visible(true);
                         app.exit(0);
                     }
@@ -249,10 +298,16 @@ fn main() {
                     };
 
                     if right_pressed && !is_over_ui {
-                        let _ = app_handle_ctx.emit(
-                            "blank-context-menu",
-                            json!({ "x": rel_x, "y": rel_y }),
-                        );
+                        let own_hwnd = win_clone
+                            .hwnd()
+                            .map(|h| HWND(h.0))
+                            .unwrap_or_default();
+                        if is_desktop_surface_point(pt, own_hwnd) {
+                            let _ = app_handle_ctx.emit(
+                                "blank-context-menu",
+                                json!({ "x": rel_x, "y": rel_y }),
+                            );
+                        }
                     }
 
                     let should_ignore = !is_over_ui;
@@ -290,15 +345,26 @@ fn main() {
             commands::clear_icon_cache,
             commands::create_new_file_folder,
             commands::check_bundle_folder,
+            commands::set_clipboard_watch,
+            commands::write_clipboard_text,
+            commands::save_note_to_bundle,
             commands::quit_app
         ])
         .build(tauri::generate_context!())
         .expect("error while building DeskAura");
 
-    app.run(|_app_handle, event| {
+    app.run(move |_app_handle, event| {
         if let RunEvent::Exit = event {
+            persist_icons_hidden_flag(false);
             set_native_desktop_icons_visible(true);
+            unsafe {
+                let _ = UnregisterHotKey(HWND::default(), 1);
+                let _ = UnregisterHotKey(HWND::default(), 2);
+                let _ = UnregisterHotKey(HWND::default(), 3);
+                if let Some(h) = mutex_handle {
+                    let _ = CloseHandle(h);
+                }
+            }
         }
     });
 }
-
