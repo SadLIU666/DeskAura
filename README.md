@@ -4,8 +4,8 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.12_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.12/DeskAura_0.7.12_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.12_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.12/DeskAura_0.7.12_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.13_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.13/DeskAura_0.7.13_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.13_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.13/DeskAura_0.7.13_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
 
 ## v0.7.13 更新内容（修复「图标尺寸预览是小的，保存后又变成大的」）
