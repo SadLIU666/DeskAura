@@ -40,6 +40,8 @@ fn file_modified(path: &Path) -> u64 {
 #[tauri::command]
 pub fn set_peek_mode(window: tauri::WebviewWindow, peek: bool, state: State<AppState>) {
     state.is_peeking.store(peek, Ordering::SeqCst);
+    // Peek 模式下窗口本身可交互，右键交还系统（否则会抢掉盒子自身的右键菜单）
+    crate::mouse_hook::set_capture_enabled(!peek);
     if peek {
         if let Ok(mut guard) = state.rects.lock() {
             guard.clear();
@@ -226,6 +228,42 @@ pub fn create_new_file_folder(base_dir: String, kind: String) -> Result<String, 
         sub
     };
     let _ = Command::new("explorer").arg(&folder).spawn();
+    Ok(target.to_string_lossy().to_string())
+}
+
+/// 桌面空白右键「新建」：在桌面（或归类文件夹）里直接创建条目。
+/// 不使用系统 shell 的新建流程 —— 原生桌面图标被隐藏时那条路会以 16389 失败。
+#[tauri::command]
+pub fn create_desktop_item(kind: String, in_bundle: bool) -> Result<String, String> {
+    let desktop = dirs::desktop_dir().ok_or("无法获取桌面目录")?;
+    let root = if in_bundle {
+        ensure_bundle_folder(&desktop)?
+    } else {
+        desktop
+    };
+
+    let (base, ext) = match kind.as_str() {
+        "folder" => ("新建文件夹", ""),
+        "text" => ("新建文本文档", ".txt"),
+        "md" => ("新建 Markdown 文档", ".md"),
+        other => return Err(format!("未知的新建类型：{}", other)),
+    };
+
+    let mut target = root.join(format!("{}{}", base, ext));
+    let mut i = 2;
+    while target.exists() {
+        target = root.join(format!("{} ({}){}", base, i, ext));
+        i += 1;
+        if i > 999 {
+            return Err("同名文件过多，请手动清理".into());
+        }
+    }
+
+    if ext.is_empty() {
+        fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+    } else {
+        fs::write(&target, "").map_err(|e| e.to_string())?;
+    }
     Ok(target.to_string_lossy().to_string())
 }
 

@@ -1,23 +1,24 @@
-//! 事件驱动的鼠标穿透层：WH_MOUSE_LL 低级钩子替代 24ms GetCursorPos 轮询，
-//! 空闲时零 CPU 占用。钩子回调内只做纯计算（原子量 + try_lock），
-//! 所有 Tauri 调用（set_ignore_cursor_events）统一由 worker 线程执行。
-//!
-//! 注意：空白桌面右键**不再由本程序接管**，直接放行给系统桌面，
-//! 避免出现「系统右键菜单 + DeskAura 右键菜单」两个菜单叠加。
+//! 桌面空白处右键：由本层接管并**吞掉右键消息**，因此系统原生桌面菜单不会弹出，
+//! 桌面只会出现 DeskAura 的菜单（不会再出现两个菜单重叠）。
+//! 菜单里的「新建文本文档 / 新建文件夹」由程序自己落盘（commands::create_desktop_item），
+//! 不依赖 Explorer 的 shell 新建流程 —— 那条路在我们的覆盖窗口下会报
+//! 「文件系统错误 (16389)」。
 
 use crate::models::HitRect;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use tauri::WebviewWindow;
+use tauri::{Emitter, WebviewWindow};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetCursorPos, GetMessageW, SetWindowsHookExW, UnhookWindowsHookEx, HHOOK, MSG,
-    MSLLHOOKSTRUCT, WH_MOUSE_LL, WM_MOUSEMOVE,
+    CallNextHookEx, GetClassNameW, GetCursorPos, GetMessageW, SetWindowsHookExW,
+    UnhookWindowsHookEx, WindowFromPoint, HHOOK, MSG, MSLLHOOKSTRUCT, WH_MOUSE_LL, WM_MOUSEMOVE,
+    WM_RBUTTONDOWN, WM_RBUTTONUP,
 };
 
 enum MouseMsg {
     Sync,
+    BlankMenu { x: f64, y: f64 },
 }
 
 struct MouseCtx {
@@ -37,6 +38,23 @@ static POS_X: AtomicI32 = AtomicI32::new(0);
 static POS_Y: AtomicI32 = AtomicI32::new(0);
 static OWN_HWND: AtomicIsize = AtomicIsize::new(0);
 static HOOK_HANDLE: AtomicIsize = AtomicIsize::new(0);
+/// 钩子最近一次活着的时刻（毫秒），供 worker 做看门狗
+static HOOK_BEAT: AtomicU64 = AtomicU64::new(0);
+/// 钩子失效时改由 worker 兜底轮询
+static FALLBACK_POLL: AtomicBool = AtomicBool::new(false);
+/// 空白桌面右键接管开关（Peek 模式下关闭，交还系统）
+static CAPTURE_ENABLED: AtomicBool = AtomicBool::new(true);
+/// 本次右键按下是否已吞掉（抬起也要一起吞）
+static RIGHT_SUPPRESSED: AtomicBool = AtomicBool::new(false);
+/// 上一次判定的「光标是否在 UI 命中区内」
+static LAST_OVER_UI: AtomicBool = AtomicBool::new(false);
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
 
 fn refresh_geometry(win: &WebviewWindow) {
     if let Ok(raw) = win.hwnd() {
@@ -55,6 +73,14 @@ fn notify_worker(ctx: &MouseCtx) {
     let _ = ctx.tx.send(MouseMsg::Sync);
 }
 
+fn css_coords(pt: &POINT) -> (f64, f64) {
+    let scale = f64::from_bits(SCALE_BITS.load(Ordering::Relaxed)).max(0.01);
+    (
+        (pt.x - POS_X.load(Ordering::Relaxed)) as f64 / scale,
+        (pt.y - POS_Y.load(Ordering::Relaxed)) as f64 / scale,
+    )
+}
+
 fn hit_test(ctx: &MouseCtx, rel_x: f64, rel_y: f64) -> Option<bool> {
     ctx.rects.try_lock().ok().map(|rects| {
         rects
@@ -70,11 +96,10 @@ fn handle_move(ctx: &MouseCtx, pt: &POINT) {
         }
         return;
     }
-    let scale = f64::from_bits(SCALE_BITS.load(Ordering::Relaxed)).max(0.01);
-    let rel_x = (pt.x - POS_X.load(Ordering::Relaxed)) as f64 / scale;
-    let rel_y = (pt.y - POS_Y.load(Ordering::Relaxed)) as f64 / scale;
+    let (rel_x, rel_y) = css_coords(pt);
     match hit_test(ctx, rel_x, rel_y) {
         Some(is_over_ui) => {
+            LAST_OVER_UI.store(is_over_ui, Ordering::SeqCst);
             let desired = !is_over_ui;
             if DESIRED_IGNORE.swap(desired, Ordering::SeqCst) != desired {
                 notify_worker(ctx);
@@ -85,12 +110,59 @@ fn handle_move(ctx: &MouseCtx, pt: &POINT) {
     }
 }
 
+/// 光标下是否为系统桌面背景（避免在别的程序窗口上误吞右键）
+fn desktop_under_cursor(pt: &POINT) -> bool {
+    unsafe {
+        let hit = WindowFromPoint(*pt);
+        if hit.0.is_null() {
+            return false;
+        }
+        if hit.0 as isize == OWN_HWND.load(Ordering::Relaxed) {
+            return false;
+        }
+        let mut buf = [0u16; 64];
+        let len = GetClassNameW(hit, &mut buf);
+        if len <= 0 {
+            return false;
+        }
+        let cls = String::from_utf16_lossy(&buf[..len as usize]);
+        matches!(
+            cls.as_str(),
+            "Progman" | "WorkerW" | "SHELLDLL_DefView" | "SysListView32"
+        )
+    }
+}
+
 unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 {
+        HOOK_BEAT.store(now_ms(), Ordering::Relaxed);
         if let Some(ctx) = MOUSE_CTX.get() {
             let ms = &*(lparam.0 as *const MSLLHOOKSTRUCT);
-            if wparam.0 as u32 == WM_MOUSEMOVE {
+            let msg = wparam.0 as u32;
+
+            if msg == WM_MOUSEMOVE {
                 handle_move(ctx, &ms.pt);
+            } else if msg == WM_RBUTTONDOWN {
+                let (rel_x, rel_y) = css_coords(&ms.pt);
+                if let Some(over) = hit_test(ctx, rel_x, rel_y) {
+                    LAST_OVER_UI.store(over, Ordering::SeqCst);
+                }
+                let capture = CAPTURE_ENABLED.load(Ordering::SeqCst)
+                    && !ctx.interacting.load(Ordering::SeqCst)
+                    && !LAST_OVER_UI.load(Ordering::SeqCst)
+                    && APPLIED_IGNORE.load(Ordering::SeqCst)
+                    && desktop_under_cursor(&ms.pt);
+                if capture {
+                    RIGHT_SUPPRESSED.store(true, Ordering::SeqCst);
+                    let _ = ctx.tx.send(MouseMsg::BlankMenu { x: rel_x, y: rel_y });
+                    // 吞掉按下消息：系统原生桌面菜单不会弹出来
+                    return LRESULT(1);
+                }
+                RIGHT_SUPPRESSED.store(false, Ordering::SeqCst);
+            } else if msg == WM_RBUTTONUP {
+                if RIGHT_SUPPRESSED.swap(false, Ordering::SeqCst) {
+                    return LRESULT(1);
+                }
             }
         }
     }
@@ -106,9 +178,16 @@ pub fn unhook_mouse_hook() {
     }
 }
 
-/// 命中矩形更新后（渲染 / 滚动 / 盒子移动完成）立即按当前光标位置重算穿透状态。
-/// 否则鼠标停在原地不动时不会再有 WM_MOUSEMOVE，窗口会保持旧的穿透判定，
-/// 表现就是「点盒子里的东西第一下没反应」。
+/// Peek（顶层呼出）模式下窗口本身可交互，右键交还系统，避免抢掉盒子自己的右键菜单
+pub fn set_capture_enabled(enabled: bool) {
+    CAPTURE_ENABLED.store(enabled, Ordering::SeqCst);
+    if !enabled {
+        RIGHT_SUPPRESSED.store(false, Ordering::SeqCst);
+    }
+}
+
+/// 命中矩形更新后立即按当前光标位置重算穿透状态，
+/// 否则鼠标不动时不会再有 WM_MOUSEMOVE，会表现为「点盒子第一下没反应」。
 pub fn force_recheck() {
     let Some(ctx) = MOUSE_CTX.get() else { return };
     let mut pt = POINT::default();
@@ -124,24 +203,52 @@ pub fn spawn_mouse_layer(
     rects: Arc<Mutex<Vec<HitRect>>>,
     interacting: Arc<AtomicBool>,
 ) {
-    let _ = app;
     let (tx, rx) = mpsc::channel::<MouseMsg>();
 
     let _ = MOUSE_CTX.set(MouseCtx { tx, rects, interacting });
     refresh_geometry(&win);
 
-    // worker：执行所有 Tauri 调用 + 定期刷新几何缓存（节流 1 秒）
+    // worker：应用穿透状态 + 刷新几何缓存 + 转发菜单事件 + 钩子看门狗
     let wwin = win.clone();
+    let wapp = app.clone();
     std::thread::spawn(move || {
         if wwin.set_ignore_cursor_events(true).is_ok() {
             APPLIED_IGNORE.store(true, Ordering::SeqCst);
         }
         let mut last_geom_refresh = Instant::now();
-        while rx.recv().is_ok() {
+        let mut last_beat_check = Instant::now();
+        let mut last_seen_beat = HOOK_BEAT.load(Ordering::Relaxed);
+
+        loop {
+            let event = rx.recv_timeout(Duration::from_millis(300));
+
             if last_geom_refresh.elapsed() >= Duration::from_secs(1) {
                 last_geom_refresh = Instant::now();
                 refresh_geometry(&wwin);
             }
+
+            // 看门狗：2 秒内钩子没有任何事件、但光标确实动过 -> 钩子被系统摘除，
+            // 改用本线程轮询兜底，避免窗口卡在非穿透态导致整个桌面点不动。
+            if last_beat_check.elapsed() >= Duration::from_secs(2) {
+                last_beat_check = Instant::now();
+                let beat = HOOK_BEAT.load(Ordering::Relaxed);
+                let mut pt = POINT::default();
+                let got = unsafe { GetCursorPos(&mut pt) }.is_ok();
+                if beat == last_seen_beat && got {
+                    FALLBACK_POLL.store(true, Ordering::SeqCst);
+                }
+                last_seen_beat = beat;
+                if FALLBACK_POLL.load(Ordering::SeqCst) && got {
+                    if let Some(ctx) = MOUSE_CTX.get() {
+                        handle_move(ctx, &pt);
+                    }
+                }
+            }
+
+            if let Ok(MouseMsg::BlankMenu { x, y }) = event {
+                let _ = wapp.emit("blank-context-menu", serde_json::json!({ "x": x, "y": y }));
+            }
+
             let desired = DESIRED_IGNORE.load(Ordering::SeqCst);
             if desired != APPLIED_IGNORE.load(Ordering::SeqCst) {
                 if wwin.set_ignore_cursor_events(desired).is_ok() {
@@ -155,6 +262,7 @@ pub fn spawn_mouse_layer(
     std::thread::spawn(move || unsafe {
         if let Ok(h) = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), HINSTANCE::default(), 0) {
             HOOK_HANDLE.store(h.0 as isize, Ordering::SeqCst);
+            HOOK_BEAT.store(now_ms(), Ordering::Relaxed);
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, HWND::default(), 0, 0).as_bool() {}
         }

@@ -4,19 +4,22 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 use tauri::{PhysicalPosition, PhysicalSize, WebviewWindow};
 use windows::core::{w, PCWSTR};
-use windows::Win32::Foundation::{BOOL, HWND, LPARAM, POINT, RECT};
+use windows::Win32::Foundation::{BOOL, HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTOPRIMARY};
 use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowExW, FindWindowW, GetClassNameW, GetSystemMetrics, GetWindowLongPtrW,
-    IsIconic, IsWindowVisible, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    SystemParametersInfoW, WindowFromPoint, GWL_EXSTYLE, HWND_BOTTOM, HWND_TOPMOST,
-    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
-    SPI_GETWORKAREA, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_RESTORE, SW_SHOW,
-    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    IsIconic, IsWindowVisible, SendMessageTimeoutW, SetForegroundWindow, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, SystemParametersInfoW, WindowFromPoint, GWL_EXSTYLE, HWND_BOTTOM,
+    HWND_TOPMOST, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+    SPI_GETWORKAREA, SMTO_ABORTIFHUNG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_RESTORE,
+    SW_SHOW, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WM_COMMAND, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 static GUARD_CHILD_PID: AtomicU32 = AtomicU32::new(0);
+
+/// Explorer「显示/隐藏桌面图标」菜单项的命令 ID（桌面视图的 WM_COMMAND）
+const TOGGLE_DESKTOP_ICONS_CMD: usize = 0x7402;
 
 fn state_marker_path() -> PathBuf {
     let base = dirs::cache_dir().unwrap_or_else(|| PathBuf::from("."));
@@ -133,13 +136,40 @@ pub fn native_desktop_icons_actually_visible() -> bool {
     }
 }
 
+/// 显隐系统原生桌面图标。
+///
+/// **必须走 Explorer 自己的命令**（给 SHELLDLL_DefView 发 WM_COMMAND 0x7402），
+/// 而不是直接 ShowWindow(SW_HIDE) 把图标列表窗口藏起来：
+/// 后者会让 shell 的「新建」找不到可用的桌面视图，用户在桌面右键新建文件时
+/// 会收到「文件系统错误 (16389)」。用官方命令时 Explorer 自己知道图标是隐藏的，
+/// 右键「新建」仍然正常工作。ShowWindow 只作为命令失效时的兜底。
 pub fn set_native_desktop_icons_visible(visible: bool) {
     unsafe {
         let def_view = find_shell_view();
         if def_view.0.is_null() {
             return;
         }
-        let _ = ShowWindow(def_view, SW_SHOW);
+
+        // 只在状态不一致时才发命令（0x7402 是「切换」，重复发会来回翻）
+        if native_desktop_icons_actually_visible() != visible {
+            let mut ok = false;
+            let _ = SendMessageTimeoutW(
+                def_view,
+                WM_COMMAND,
+                WPARAM(TOGGLE_DESKTOP_ICONS_CMD),
+                LPARAM(0),
+                SMTO_ABORTIFHUNG,
+                1200,
+                Some(&mut ok as *mut _ as *mut usize),
+            );
+            // 给 Explorer 一点时间处理
+            std::thread::sleep(std::time::Duration::from_millis(120));
+            if native_desktop_icons_actually_visible() == visible {
+                return;
+            }
+        }
+
+        // 兜底：直接操作窗口（少数被第三方 shell 接管的情况）
         let lv = find_list_view(def_view);
         if !lv.0.is_null() {
             let _ = ShowWindow(lv, if visible { SW_SHOW } else { SW_HIDE });

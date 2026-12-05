@@ -511,6 +511,14 @@
             <button class="seg-btn" data-density="spacious">宽松</button>
           </div>
         </div>
+        <div class="form-row" style="margin-bottom:6px;">
+          <div class="form-row-inline"><span>图标左右间距（列间距）</span><span id="val-gapx">14px</span></div>
+          <input type="range" id="diy-gapx" min="0" max="48" step="1" value="14" />
+        </div>
+        <div class="form-row" style="margin-bottom:6px;">
+          <div class="form-row-inline"><span>图标上下间距（行间距）</span><span id="val-gapy">22px</span></div>
+          <input type="range" id="diy-gapy" min="0" max="56" step="1" value="22" />
+        </div>
         <div class="form-row-inline">
           <span>极简模式（隐藏图标下方文字）</span>
           <input type="checkbox" id="diy-hidelabels" />
@@ -1621,9 +1629,16 @@
 
         const iconSize = Math.max(24, Number(box.iconSize) || 44);
         const density = box.density || 'normal';
-        const padAdd = density === 'compact' ? 8 : density === 'spacious' ? 24 : 14;
-        const gridGap = density === 'compact' ? '6px 4px' : density === 'spacious' ? '16px 10px' : '10px 6px';
-        const gapX = density === 'compact' ? 4 : density === 'spacious' ? 10 : 6;
+        const preset = GAP_PRESETS[density] || GAP_PRESETS.normal;
+        const padAdd = density === 'compact' ? 12 : density === 'spacious' ? 28 : 18;
+        // 盒子上存了 gapX / gapY 就用盒子自己的，否则回落到密度预设
+        const gapX = Number.isFinite(Number(box.gapX)) && box.gapX !== null && box.gapX !== undefined
+          ? Math.max(0, Number(box.gapX))
+          : preset.x;
+        const gapY = Number.isFinite(Number(box.gapY)) && box.gapY !== null && box.gapY !== undefined
+          ? Math.max(0, Number(box.gapY))
+          : preset.y;
+        const gridGap = `${gapY}px ${gapX}px`;
         const colWidth = iconSize + padAdd;
         const badgeText = q ? `${list.length} / ${totalCount}` : `${totalCount}`;
         const sortLabels = { manual: '手动排序', name: '按名称', ext: '按类型', time: '按修改时间' };
@@ -1643,7 +1658,7 @@
               <button class="hdr-btn btn-diy" title="DIY 外观与规则">🎨</button>
             </div>
           </div>
-          <div class="fence-body" style="grid-template-columns: repeat(auto-fill, minmax(min(${colWidth}px, calc(50% - ${gapX}px)), 1fr)); gap: ${gridGap};"></div>
+          <div class="fence-body" style="grid-template-columns: repeat(auto-fill, minmax(min(${colWidth}px, calc(50% - ${gapX}px)), 1fr)); column-gap:${gapX}px; row-gap:${gapY}px;"></div>
         `;
 
         const backBtn = el.querySelector('.portal-back-btn');
@@ -1662,7 +1677,10 @@
           if (!el.isConnected && !body.clientWidth) return;
           const avail = body.clientWidth - 24; // 左右 padding 各 12px
           if (avail <= 0) return;
-          let cols = Math.floor((avail + gapX) / (colWidth + gapX));
+          // 支持 DIY 面板拖动间距时实时预览（读元素上的 live 值，而不是闭包里的初始值）
+          const gx = el.__gapXLive !== undefined ? el.__gapXLive : gapX;
+          const cw = el.__colWidthLive !== undefined ? el.__colWidthLive : colWidth;
+          let cols = Math.floor((avail + gx) / (cw + gx));
           cols = Math.max(1, Math.min(cols, 10));
           if (avail >= 150) cols = Math.max(cols, 2);
           body.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
@@ -1919,6 +1937,12 @@
   let selectedColor = DEFAULT_GLASS_COLOR;
   let selectedIconSize = 44;
   let selectedDensity = 'normal';
+  // 图标间距（可调，左右 = 列间距 / 上下 = 行间距）
+  const GAP_PRESETS = { compact: { x: 8, y: 12 }, normal: { x: 14, y: 22 }, spacious: { x: 24, y: 32 } };
+  let selectedGapX = GAP_PRESETS.normal.x;
+  let selectedGapY = GAP_PRESETS.normal.y;
+  // DIY 面板里拖动间距会即时预览，取消时用它还原（避免取消后视觉已变、数据没存）
+  let gapBackup = null;
 
   function showModalPanel(panel) {
     modalOpen = true;
@@ -1971,6 +1995,45 @@
       selectedDensity = btn.dataset.density;
       document.querySelectorAll('#diy-density .seg-btn').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
+      // 切换密度时把间距带到位，之后还能用间距滑杆微调
+      const p = GAP_PRESETS[selectedDensity] || GAP_PRESETS.normal;
+      setGapValues(p.x, p.y);
+      previewGaps();
+    });
+  });
+
+  function setGapValues(x, y) {
+    selectedGapX = Math.max(0, Math.min(48, Math.round(x)));
+    selectedGapY = Math.max(0, Math.min(56, Math.round(y)));
+    const sx = document.getElementById('diy-gapx');
+    const sy = document.getElementById('diy-gapy');
+    if (sx) sx.value = selectedGapX;
+    if (sy) sy.value = selectedGapY;
+    document.getElementById('val-gapx').textContent = selectedGapX + 'px';
+    document.getElementById('val-gapy').textContent = selectedGapY + 'px';
+  }
+
+  function previewGaps() {
+    if (!editingBoxId) return;
+    const box = boxes.find(b => b.id === editingBoxId);
+    if (box) { box.gapX = selectedGapX; box.gapY = selectedGapY; }
+    const el = document.querySelector(`.fence-box[data-id="${editingBoxId}"]`);
+    if (!el) return;
+    const body = el.querySelector('.fence-body');
+    if (!body) return;
+    body.style.columnGap = selectedGapX + 'px';
+    body.style.rowGap = selectedGapY + 'px';
+    el.__gapXLive = selectedGapX;
+    if (typeof el.__applyColumns === 'function') el.__applyColumns();
+  }
+
+  ['diy-gapx', 'diy-gapy'].forEach(id => {
+    const input = document.getElementById(id);
+    if (!input) return;
+    input.addEventListener('input', (e) => {
+      if (id === 'diy-gapx') { selectedGapX = parseInt(e.target.value) || 0; document.getElementById('val-gapx').textContent = selectedGapX + 'px'; }
+      else { selectedGapY = parseInt(e.target.value) || 0; document.getElementById('val-gapy').textContent = selectedGapY + 'px'; }
+      previewGaps();
     });
   });
   document.querySelectorAll('#glass-preset-group .seg-btn').forEach(btn => {
@@ -2062,6 +2125,7 @@
 
   function openDiyModal(box = null) {
     editingBoxId = box ? box.id : null;
+    gapBackup = box ? { x: box.gapX, y: box.gapY } : null;
     const isFileBox = !box || !box.widgetType || box.widgetType === 'files';
     document.getElementById('portal-row').style.display = isFileBox ? 'flex' : 'none';
     document.getElementById('diy-files-only-wrap').style.display = isFileBox ? 'flex' : 'none';
@@ -2083,6 +2147,11 @@
     document.querySelectorAll('#diy-iconsize .seg-btn').forEach(b => b.classList.toggle('active', parseInt(b.dataset.size) === selectedIconSize));
     selectedDensity = box?.density || 'normal';
     document.querySelectorAll('#diy-density .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.density === selectedDensity));
+    const gapPreset = GAP_PRESETS[selectedDensity] || GAP_PRESETS.normal;
+    setGapValues(
+      (box && box.gapX !== undefined && box.gapX !== null) ? box.gapX : gapPreset.x,
+      (box && box.gapY !== undefined && box.gapY !== null) ? box.gapY : gapPreset.y
+    );
     document.getElementById('diy-hidelabels').checked = !!box?.hideLabels;
     document.getElementById('diy-edgedock').checked = !!box?.edgeDock;
     document.getElementById('btn-diy-delete').style.display = (box && boxes.length > 1) ? 'block' : 'none';
@@ -2115,7 +2184,18 @@
     setTimeout(() => { inp.focus(); inp.select(); }, 30);
   }
 
-  document.getElementById('btn-diy-cancel').addEventListener('click', closeModal);
+  document.getElementById('btn-diy-cancel').addEventListener('click', () => {
+    if (editingBoxId && gapBackup) {
+      const t = boxes.find(b => b.id === editingBoxId);
+      if (t) {
+        if (gapBackup.x === undefined || gapBackup.x === null) delete t.gapX; else t.gapX = gapBackup.x;
+        if (gapBackup.y === undefined || gapBackup.y === null) delete t.gapY; else t.gapY = gapBackup.y;
+      }
+    }
+    gapBackup = null;
+    closeModal();
+    renderDesktop();
+  });
   document.getElementById('btn-sys-close').addEventListener('click', closeModal);
   document.getElementById('btn-rename-cancel').addEventListener('click', closeModal);
 
@@ -2202,8 +2282,8 @@
     const opacity = parseInt(document.getElementById('diy-opacity').value) / 100;
     const radius = parseInt(document.getElementById('diy-radius').value);
     const hideLabels = document.getElementById('diy-hidelabels').checked;
-    boxes.forEach(b => { b.color = selectedColor; b.opacity = opacity; b.radius = radius; b.iconSize = selectedIconSize; b.density = selectedDensity; b.hideLabels = hideLabels; });
-    saveState(); closeModal(); renderDesktop(); showToast('已将外观同步应用到全部盒子');
+    boxes.forEach(b => { b.color = selectedColor; b.opacity = opacity; b.radius = radius; b.iconSize = selectedIconSize; b.density = selectedDensity; b.gapX = selectedGapX; b.gapY = selectedGapY; b.hideLabels = hideLabels; });
+    saveState(); closeModal(); renderDesktop(); showToast('已将外观（含图标间距）同步应用到全部盒子');
   });
 
   document.getElementById('btn-diy-save').addEventListener('click', async () => {
@@ -2227,13 +2307,13 @@
           nextDock = '';
           nextX = nextX <= 6 ? 24 : Math.min(nextX, Math.max(24, window.innerWidth - (target.w || 340) - 24));
         }
-        Object.assign(target, { title, icon, exts, color: selectedColor, opacity, radius, iconSize: selectedIconSize, density: selectedDensity, hideLabels, edgeDock: nextDock, x: nextX, portalPath: pickedPortalPath });
+        Object.assign(target, { title, icon, exts, color: selectedColor, opacity, radius, iconSize: selectedIconSize, density: selectedDensity, gapX: selectedGapX, gapY: selectedGapY, hideLabels, edgeDock: nextDock, x: nextX, portalPath: pickedPortalPath });
       }
     } else {
       const initX = wantEdgeDock ? 0 : 120 + (boxes.length % 4) * 36;
-      boxes.push({ id: 'box_' + Date.now(), widgetType: 'files', title, icon, x: initX, y: 90 + (boxes.length % 4) * 36, w: 340, h: 300, color: selectedColor, opacity, radius, iconSize: selectedIconSize, density: selectedDensity, hideLabels, locked: false, collapsed: false, edgeDock: wantEdgeDock ? 'left' : '', sortBy: 'manual', customOrder: [], exts, portalPath: pickedPortalPath });
+      boxes.push({ id: 'box_' + Date.now(), widgetType: 'files', title, icon, x: initX, y: 90 + (boxes.length % 4) * 36, w: 340, h: 300, color: selectedColor, opacity, radius, iconSize: selectedIconSize, density: selectedDensity, gapX: selectedGapX, gapY: selectedGapY, hideLabels, locked: false, collapsed: false, edgeDock: wantEdgeDock ? 'left' : '', sortBy: 'manual', customOrder: [], exts, portalPath: pickedPortalPath });
     }
-    saveState(); closeModal(); await init();
+    saveState(); gapBackup = null; closeModal(); await init();
   });
 
   const ctxMenu = document.getElementById('ctx-menu');
@@ -2263,21 +2343,56 @@
     } catch (e) { showToast('新建失败：' + e); }
   }
 
+  async function createBlankItem(kind) {
+    hideContextMenu();
+    if (!invoke) return;
+    // 开了自动收纳就建在「新建文件」里（避免刚建好又被搬走），否则建在桌面根目录
+    let inBundle = true;
+    try { inBundle = localStorage.getItem('deskaura_auto_organize') !== '0'; } catch (_) {}
+    try {
+      const p = await invoke('create_desktop_item', { kind, inBundle });
+      const name = String(p).split(/[\\/]/).pop();
+      showToast('已新建：' + name + (inBundle ? '（在「新建文件」中）' : ''));
+      await init();
+    } catch (e) { showToast('新建失败：' + e); }
+  }
+
+  // 托盘 / 事件触发的「新建」
+  listen('create-desktop-item', (ev) => { createBlankItem(ev.payload || 'text'); });
+  // 桌面空白处右键：钩子层已吞掉系统右键消息，只弹 DeskAura 菜单，
+  // 「新建」由程序直接落盘（原生菜单在这套覆盖窗口下会报 16389）
+  listen('blank-context-menu', (ev) => {
+    const p = ev.payload || {};
+    showBlankContextMenu(Number(p.x) || 0, Number(p.y) || 0);
+  });
+
   function showBlankContextMenu(x, y) {
     ctxMenu.innerHTML = '';
-    menuAction('📝 在「新建文件」中新建文本文档', () => createNewInBundle('file'));
-    menuAction('📁 在「新建文件」中新建文件夹', () => createNewInBundle('folder'));
+    menuAction('📄 新建文本文档', () => createBlankItem('text'));
+    menuAction('📝 新建 Markdown 文档', () => createBlankItem('md'));
+    menuAction('📁 新建文件夹', () => createBlankItem('folder'));
+    menuSep();
+    menuAction('🔄 刷新桌面', () => init());
+    menuAction('👁️ 显示 / 隐藏全部盒子', () => toggleVisibility());
+    menuAction(
+      hideNativeDeskIcons ? '🖥️ 恢复系统桌面图标' : '🫥 隐藏系统桌面图标',
+      () => setNativeDeskIconsHidden(!hideNativeDeskIcons)
+    );
+    menuSep();
+    menuAction('📐 一键整齐排列', () => arrangeAllBoxes());
     menuAction('📂 打开「新建文件」文件夹', async () => {
       if (!invoke) return;
-      try { const folder = await invoke('check_bundle_folder', { baseDir: '' }); if (folder) await invoke('open_item', { path: folder }); }
-      catch (e) { showToast('打开失败：' + e); }
+      try {
+        const folder = await invoke('check_bundle_folder', { baseDir: '' });
+        if (folder) await invoke('open_item', { path: folder });
+        else showToast('还没有「新建文件」文件夹');
+      } catch (e) { showToast('打开失败：' + e); }
+    });
+    menuAction('🎨 个性化（系统设置）', () => {
+      if (invoke) invoke('open_item', { path: 'ms-settings:personalization' }).catch(() => {});
     });
     menuSep();
     menuAction('🧩 添加功能格子（天气/剪贴板...）', () => openSysModal());
-    menuAction('👁️ 显示 / 隐藏全部盒子', () => toggleVisibility());
-    menuAction('📐 一键整齐排列', () => arrangeAllBoxes());
-    menuSep();
-    menuAction('🔄 刷新桌面', () => init());
     openMenuAt(x, y);
   }
 
@@ -2409,6 +2524,10 @@
     applyNativeDesktopIconsState(!hideNativeDeskIcons);
     showToast(hideNativeDeskIcons ? '已隐藏系统原桌面图标' : '已恢复系统原桌面图标');
   });
+  function setNativeDeskIconsHidden(hide) {
+    applyNativeDesktopIconsState(hide);
+    showToast(hide ? '已隐藏系统原桌面图标' : '已恢复系统原桌面图标');
+  }
 
   function arrangeAllBoxes() {
     const startX = 36, startY = 64, gap = 20, colW = 340;
@@ -2700,7 +2819,6 @@
 
     listen('peek-state', (ev) => setPeekUI(!!ev.payload));
     listen('global-search', () => { setPeekUI(true); stage.classList.remove('hidden-mode'); showSearch(true); });
-    // 桌面空白处右键已放行给系统菜单，这里不再接管，避免两个菜单叠加
     listen('hotkeys-status', (ev) => {
       const s = ev.payload || {};
       const labels = { peek: '顶层呼出', search: '全局搜索', boxes: '显隐盒子' };
