@@ -2576,6 +2576,10 @@
         }
 
         const body = el.querySelector('.fence-body');
+        body.style.columnGap = gapX + 'px';
+        body.style.rowGap = gapY + 'px';
+        const tintDot = el.querySelector('.tint-dot');
+        if (tintDot) { tintDot.style.background = dotColor; tintDot.style.color = dotColor; tintDot.style.filter = 'brightness(1.35)'; }
         // 按实际像素宽度算列数，不依赖 CSS auto-fill 的隐式行为，
         // 保证盒子再窄也不会退化成单列（找东西不用长滚动）
         const applyColumns = () => {
@@ -2613,6 +2617,14 @@
             : `<div class="icon-glyph" style="width:${iconSize}px;height:${iconSize}px;font-size:${Math.round(iconSize*0.5)}px;">${getFallbackGlyph(item)}</div>`;
 
           card.innerHTML = iconHtml;
+          // Tauri 的 CSP 收紧后（nonce 使 unsafe-inline 失效），innerHTML 里的 style 属性不会被应用，
+          // 图标会退回图片原生尺寸 —— 这正是「预览小、保存后变大」的根源。尺寸必须走 CSSOM。
+          const iconEl = card.firstElementChild;
+          if (iconEl) {
+            iconEl.style.width = iconSize + 'px';
+            iconEl.style.height = iconSize + 'px';
+            if (iconEl.classList.contains('icon-glyph')) iconEl.style.fontSize = Math.round(iconSize * 0.5) + 'px';
+          }
           const nameEl = document.createElement('div');
           nameEl.className = 'icon-name';
           nameEl.textContent = item.name;
@@ -3125,6 +3137,12 @@
       card.innerHTML = (it && it.icon_data)
         ? `<img class="icon-img" style="width:${selectedIconSize}px;height:${selectedIconSize}px;" src="${it.icon_data}" alt="" />`
         : `<div class="icon-glyph" style="width:${selectedIconSize}px;height:${selectedIconSize}px;font-size:${Math.round(selectedIconSize * 0.5)}px;">${PV_GLYPHS[i % PV_GLYPHS.length]}</div>`;
+      const pvIcon = card.firstElementChild;
+      if (pvIcon) {
+        pvIcon.style.width = selectedIconSize + 'px';
+        pvIcon.style.height = selectedIconSize + 'px';
+        if (pvIcon.classList.contains('icon-glyph')) pvIcon.style.fontSize = Math.round(selectedIconSize * 0.5) + 'px';
+      }
       const nm = document.createElement('div');
       nm.className = 'icon-name';
       nm.textContent = label;

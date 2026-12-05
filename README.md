@@ -8,6 +8,15 @@
 - **MSI 安装包**：[DeskAura_0.7.12_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.12/DeskAura_0.7.12_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
 
+## v0.7.13 更新内容（修复「图标尺寸预览是小的，保存后又变成大的」）
+
+- **根因终于找到，且和前三轮的猜测都不同**：不是数据链路、不是面板布局、也不是透明遮罩 —— 是 **Tauri 的 CSP 收紧**。Tauri 打包时会往 `style-src` 里注入 `<style>` 的哈希源，而 CSP 规定「一旦出现 nonce / hash 源，`unsafe-inline` 一律失效」，于是所有写在 `innerHTML` 模板里的 `style="width:44px"` **全部不生效**
+- **症状 exactly 对上**：拖滑杆时走的是 JS 直接改 DOM（CSSOM），预览立刻变小；点「保存」后 `renderDesktop()` 用 `innerHTML` 重建节点，内联样式被 CSP 无视，图标退回 PNG 原生尺寸（96px）—— 所以「预览的时候是小的，保存后又变成大图标」。数据本身一直存对了（localStorage / state.json 里 iconSize 都是对的），所以前几轮查数据链路永远查不出问题
+- **修复（两层保险）**：
+  - `tauri.conf.json` 增加 `dangerousDisableAssetCspModification: ["style-src"]`，让 `style-src` 保持源码里声明的 `'self' 'unsafe-inline'`（`script-src` 的 nonce 加固不受影响），全应用 136 个被剥掉的内联样式一次性恢复（图标尺寸、列间距、标题圆点、天气卡片等）
+  - `renderDesktop` / `renderPreviewCard` 里把**图标尺寸、列间距、行间距、标题圆点**改为 CSSOM（`element.style.xxx =`）写入，即使将来有人再把 CSP 收紧，「预览 = 保存后」这条铁律也不会再被打破
+- 顺带修复的潜伏问题（同一根源，用户可感）：列间距 / 行间距此前在真实盒子上一直是 0（内联的 `column-gap` 同样被剥掉），图标挤成一团；标题栏左侧的品牌色圆点一直是透明
+
 ## v0.7.12 更新内容（外观面板居中 + 改完不会白改）
 
 - **面板不再跑到屏幕最边上**：v0.7.10 为了让实时预览不被压暗，把外观面板贴到屏幕左 / 右缘（只留 18px），看起来像被挤进角落。现在一律**水平居中**，四周留 24px，宽 580px、高度不超过视口，桌面上的盒子在面板两侧完整可见
