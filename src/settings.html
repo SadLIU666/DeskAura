@@ -147,6 +147,22 @@
     .hk-btn.err { border-color: var(--danger); color: var(--danger); border-style: solid; }
     @keyframes hk-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
     .btn.danger-text:hover { border-color: var(--danger); color: var(--danger); }
+    .btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+    .btn.danger:hover { color: #fff; border-color: var(--danger); opacity: .9; }
+    .card.danger-zone .c-ico { background: rgba(214, 69, 69, .12); }
+    #confirm-mask {
+      position: fixed; inset: 0; background: rgba(12, 14, 18, .5); z-index: 200;
+      display: flex; align-items: center; justify-content: center; padding: 24px;
+    }
+    .confirm-box {
+      width: 430px; max-width: 100%; background: var(--card-bg); color: var(--text-1);
+      border: 1px solid var(--card-border); border-radius: 14px; padding: 22px 24px 18px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, .4);
+    }
+    .confirm-box h3 { font-size: 16px; font-weight: 700; margin-bottom: 10px; }
+    .confirm-box p { font-size: 13px; line-height: 1.75; color: var(--text-2); }
+    .confirm-box p b { color: var(--text-1); font-weight: 600; }
+    .confirm-acts { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
     .kbd {
       display: inline-block; padding: 3px 9px; border-radius: 6px; background: var(--accent-soft);
       color: var(--accent); font-size: 12px; font-weight: 600; margin-right: 6px; font-family: Consolas, monospace;
@@ -437,6 +453,30 @@
           </div>
           <button class="btn" id="btn-update">前往</button>
         </div>
+        <div class="group-label">卸载</div>
+        <div class="card danger-zone" data-search="卸载 移除 删除 uninstall">
+          <div class="c-ico">🗑️</div>
+          <div class="c-main">
+            <div class="c-title">卸载 DeskAura</div>
+            <div class="c-sub" id="sub-uninstall">恢复原生桌面图标并退出，随后运行卸载程序</div>
+          </div>
+          <button class="btn danger-text" id="btn-uninstall">卸载</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="confirm-mask" class="hidden">
+    <div class="confirm-box" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+      <h3 id="confirm-title">确认卸载 DeskAura？</h3>
+      <p>
+        点击「确认卸载」后会先恢复系统原生桌面图标，然后退出程序并运行卸载向导。<br />
+        <b>盒子布局与映射数据会保留</b>，重新安装后可直接继续使用；如需彻底清除，卸载后再手动删除
+        <b>%APPDATA%</b> 与 <b>%LOCALAPPDATA%</b> 下的 <b>com.deskaura.desktop</b> 文件夹。
+      </p>
+      <div class="confirm-acts">
+        <button class="btn" id="confirm-cancel">取消</button>
+        <button class="btn danger" id="confirm-ok">确认卸载</button>
       </div>
     </div>
   </div>
@@ -872,6 +912,62 @@
       }
     });
     loadVersion();
+
+    // ===== 卸载 =====
+    const confirmMask = document.getElementById('confirm-mask');
+    const btnUninstall = document.getElementById('btn-uninstall');
+    const btnConfirmOk = document.getElementById('confirm-ok');
+    const subUninstall = document.getElementById('sub-uninstall');
+
+    function closeConfirm() {
+      confirmMask.classList.add('hidden');
+      btnConfirmOk.disabled = false;
+      btnConfirmOk.textContent = '确认卸载';
+    }
+
+    async function loadUninstallState() {
+      if (!invoke) return;
+      let has = false;
+      try { has = await invoke('uninstall_available'); } catch (_) {}
+      btnUninstall.dataset.ready = has ? '1' : '0';
+      subUninstall.textContent = has
+        ? '恢复原生桌面图标并退出，随后运行卸载程序（保留个人配置）'
+        : '未检测到卸载程序：便携版直接删除程序文件夹即可';
+    }
+
+    btnUninstall.addEventListener('click', () => {
+      if (!invoke) return;
+      if (btnUninstall.dataset.ready !== '1') {
+        showToast('未检测到卸载程序，便携版请直接删除程序文件夹');
+        return;
+      }
+      confirmMask.classList.remove('hidden');
+      document.getElementById('confirm-cancel').focus();
+    });
+
+    document.getElementById('confirm-cancel').addEventListener('click', closeConfirm);
+    confirmMask.addEventListener('click', (e) => { if (e.target === confirmMask) closeConfirm(); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !confirmMask.classList.contains('hidden')) closeConfirm();
+    });
+
+    btnConfirmOk.addEventListener('click', async () => {
+      if (!invoke) return;
+      btnConfirmOk.disabled = true;
+      btnConfirmOk.textContent = '正在卸载…';
+      try {
+        await invoke('uninstall_app');
+      } catch (err) {
+        // 进程退出时 IPC 可能先断，这类报错不必提示
+        const msg = String(err);
+        closeConfirm();
+        if (!/closed|destroyed|channel|IPC|Not found/i.test(msg)) showToast('卸载失败：' + msg);
+        return;
+      }
+      showToast('已启动卸载程序，DeskAura 即将退出');
+    });
+
+    loadUninstallState();
 
     // 监听主窗口同步来的状态（例如主窗口里改了主题）
     if (listen) {

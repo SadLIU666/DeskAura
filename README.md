@@ -4,11 +4,17 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.6.9_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.9/DeskAura_0.6.9_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.6.9_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.9/DeskAura_0.6.9_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.0_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.0/DeskAura_0.7.0_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.0_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.0/DeskAura_0.7.0_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
 
-## v0.6.9 更新内容
+## v0.7.0 更新内容
+
+- **设置页新增一键卸载**：「关于 → 卸载 DeskAura」点一下弹出确认框，确认后自动恢复原生桌面图标、退出程序并运行卸载向导（被动模式，只显示进度条、不再二次提问）
+- 卸载前会先把原生桌面图标恢复显示并落盘，避免卸载完成后桌面一片空白；盒子布局与映射数据保留，重装可继续用
+- 延迟 2 秒再拉起卸载器，规避 NSIS 的「应用正在运行」误判；启动过程走隐藏控制台，不会闪黑框
+- 便携版或 MSI 安装没有自带卸载器时，按钮会提示并回退打开系统「应用和功能」
+- **全新品牌图标**：应用图标换成 DA 气泡、安装包图标换成玻璃文件夹；NSIS setup.exe 使用独立安装器图标（`installer.ico`），MSI 与快捷方式沿用应用图标
 
 - **修复快捷键全部失灵**：`Alt+Space`、`Alt+H` 在这台机器上已被其它程序占用（RegisterHotKey 返回 1409），注册失败但界面没有任何提示，等于三个热键废掉两个。现在注册失败会自动换一个可用组合（`Alt+Space → Ctrl+Alt+Space`、`Alt+H → Ctrl+Alt+H`），并把**实际生效的组合**写回配置与设置页
 - **修复按一次等于没按**：前端窗口内还重复处理了一遍 `Alt+F` / `Alt+H`，与全局热键叠加触发两次（开→关），表现为「按了没反应」。现在只由 Rust 侧注册一次

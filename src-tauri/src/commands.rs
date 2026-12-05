@@ -7,6 +7,7 @@ use crate::organizer::{desktop_scan_paths, ensure_bundle_folder};
 use notify::{RecursiveMode, Watcher};
 use std::ffi::c_void;
 use std::fs;
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::Ordering;
@@ -279,6 +280,49 @@ pub fn quit_app(app: tauri::AppHandle) {
     persist_icons_hidden_flag(false);
     set_native_desktop_icons_visible(true);
     app.exit(0);
+}
+
+/// NSIS 安装版会把卸载器写到程序同目录的 uninstall.exe
+fn find_uninstaller() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let p = exe.parent()?.join("uninstall.exe");
+    p.is_file().then_some(p)
+}
+
+#[tauri::command]
+pub fn uninstall_available() -> bool {
+    find_uninstaller().is_some()
+}
+
+#[tauri::command]
+pub fn uninstall_app(app: tauri::AppHandle) -> Result<(), String> {
+    let Some(uninstaller) = find_uninstaller() else {
+        // 便携版或 MSI 安装没有自带卸载器，退回系统「应用和功能」面板
+        let _ = shell_execute("ms-settings:appsfeatures", "open");
+        return Err("当前安装方式没有自带卸载程序，已打开系统「应用和功能」".into());
+    };
+
+    // 卸载前必须恢复原生桌面图标并落盘，否则卸载后桌面会剩一片空白
+    persist_icons_hidden_flag(false);
+    set_native_desktop_icons_visible(true);
+
+    // 延迟 ~2s 再启动卸载器：先让本进程退出，否则 NSIS 会判定「应用正在运行」并中止。
+    // 用 cmd + CREATE_NO_WINDOW 是为了不弹出黑色控制台窗口。
+    let inner = format!(
+        r#"ping 127.0.0.1 -n 3 >nul & start "" "{}" /P"#,
+        uninstaller.display()
+    );
+    std::process::Command::new("cmd.exe")
+        .arg("/C")
+        // 必须用 raw_arg：cmd 不认 Rust 默认的 \" 转义，路径带空格时会被当成命令名
+        .raw_arg(&inner)
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .spawn()
+        .map_err(|e| format!("无法启动卸载程序：{e}"))?;
+
+    // 主动退出，释放 exe 占用并撤掉桌面窗口
+    app.exit(0);
+    Ok(())
 }
 
 #[tauri::command]

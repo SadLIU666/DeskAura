@@ -346,6 +346,8 @@ fn main() {
             commands::get_app_version,
             commands::check_update,
             commands::install_update,
+            commands::uninstall_available,
+            commands::uninstall_app,
             commands::notify_todo,
             commands::quit_app,
             hotkeys::get_hotkeys,
