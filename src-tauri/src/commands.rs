@@ -204,11 +204,13 @@ pub fn update_hit_rects(rects: Vec<HitRect>, state: State<AppState>) {
     crate::mouse_hook::force_recheck();
 }
 
-/// 前端打开 / 关闭右键菜单时同步给钩子层，
-/// 这样点空白桌面（穿透区域）也能收掉菜单
+/// 前端打开 / 关闭右键菜单时同步给钩子层。
+/// rect 是菜单在 CSS 坐标下的 [x, y, w, h]：钩子只对矩形之外的左键
+/// 做「收菜单」，落在菜单内的点击必须原样放行，否则 WebView 的
+/// mouseup / click 会因为菜单被提前隐藏而丢失。
 #[tauri::command]
-pub fn set_context_menu_open(open: bool) {
-    crate::mouse_hook::set_context_menu_open(open);
+pub fn set_context_menu_open(open: bool, rect: Option<Vec<f64>>) {
+    crate::mouse_hook::set_context_menu_open(open, rect);
 }
 
 #[tauri::command]

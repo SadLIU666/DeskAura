@@ -337,6 +337,13 @@
   .pill-btn.primary { background: rgba(56, 189, 248, 0.22); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.28); }
   .pill-btn.active { background: rgba(52, 211, 153, 0.24); color: #6ee7b7; border: 1px solid rgba(52, 211, 153, 0.3); }
   .pill-btn.danger:hover { color: #fca5a5; }
+  .pill-btn:not(.primary):not(.active):hover { background: rgba(255, 255, 255, 0.09); }
+  /* 分组竖线让短胶囊有层次，不再是一条拉到底的长条 */
+  .pill-sep { display: block; flex: none; width: 1px; height: 15px; margin: 0 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.17); }
+  .pill-btn.more-btn { padding: 5px 10px; font-size: 15px; line-height: 1; letter-spacing: 1px; }
+  .pill-btn.more-btn.has-active { color: #6ee7b7; background: rgba(52, 211, 153, 0.16); }
+  /* 低频按钮收进「⋯」菜单，但要保留 DOM 让原有事件绑定继续生效 */
+  #pill-extra-actions { display: none !important; }
 
   #search-bar {
     position: fixed; top: 14px; left: 50%; transform: translateX(-50%) translateY(-80px); pointer-events: auto;
@@ -431,7 +438,7 @@
   .btn-sync { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.3); }
 
   #ctx-menu {
-    position: fixed; min-width: 198px;
+    position: fixed; min-width: 198px; max-height: calc(100vh - 16px); overflow-y: auto; overscroll-behavior: contain;
     background: linear-gradient(180deg, rgba(32, 34, 46, 0.94) 0%, rgba(20, 22, 30, 0.96) 100%);
     backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
     -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
@@ -441,7 +448,10 @@
     display: none; flex-direction: column; gap: 2px; pointer-events: auto; z-index: 3000;
     transform-origin: top left;
     animation: ctxPop 0.15s var(--spring);
+    scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.25) transparent;
   }
+  #ctx-menu::-webkit-scrollbar { width: 6px; }
+  #ctx-menu::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.22); border-radius: 99px; }
   @keyframes ctxPop {
     from { opacity: 0; transform: scale(0.92); }
     to { opacity: 1; transform: scale(1); }
@@ -477,16 +487,23 @@
   <div id="control-pill">
     <div id="pill-glider"></div>
     <div id="pill-handle"><span>✦ DeskAura</span></div>
-    <button class="pill-btn primary pill-collapsible" id="btn-add-box">＋ 新建盒子</button>
-    <button class="pill-btn pill-collapsible" id="btn-new-file" title="在桌面「新建文件」文件夹中新建文本文档">📝 新建文件</button>
-    <button class="pill-btn pill-collapsible" id="btn-new-folder" title="在桌面「新建文件」文件夹中新建文件夹">📁 新建文件夹</button>
+    <button class="pill-btn primary pill-collapsible" id="btn-add-box" title="新建分类盒子">＋ 新建</button>
+    <span class="pill-sep pill-collapsible"></span>
     <button class="pill-btn pill-collapsible" id="btn-arrange" title="一键整齐排列所有盒子">📐 整理</button>
-    <button class="pill-btn pill-collapsible" id="btn-desk-icons" title="隐藏或恢复 Windows 原桌面图标">🖥️ 隐藏原图标</button>
-    <button class="pill-btn pill-collapsible" id="btn-search" title="Alt+F">🔍 搜索</button>
-    <button class="pill-btn pill-collapsible" id="btn-toggle" title="Alt+H">👁️ 显隐</button>
+    <button class="pill-btn pill-collapsible" id="btn-search" title="全局搜索 (Alt+F)">🔍 搜索</button>
+    <button class="pill-btn pill-collapsible" id="btn-toggle" title="显隐盒子 (Alt+H)">👁️ 显隐</button>
+    <span class="pill-sep pill-collapsible"></span>
     <button class="pill-btn pill-collapsible" id="btn-settings" title="设置与功能格子">⚙️ 设置</button>
-    <button class="pill-btn pill-collapsible" id="btn-refresh" title="清理缓存并刷新">🔄 刷新</button>
-    <button class="pill-btn danger pill-collapsible" id="btn-quit">✕ 退出</button>
+    <button class="pill-btn more-btn pill-collapsible" id="btn-pill-more" title="更多操作">⋯</button>
+  </div>
+
+  <!-- 低频操作收进「⋯」下拉菜单；保留原 id / 事件绑定，菜单项用 .click() 调用 -->
+  <div id="pill-extra-actions">
+    <button class="pill-btn" id="btn-new-file"></button>
+    <button class="pill-btn" id="btn-new-folder"></button>
+    <button class="pill-btn" id="btn-desk-icons"></button>
+    <button class="pill-btn" id="btn-refresh"></button>
+    <button class="pill-btn" id="btn-quit"></button>
   </div>
 
   <div id="desktop-stage"></div>
@@ -2554,24 +2571,47 @@
   });
 
   const ctxMenu = document.getElementById('ctx-menu');
+  let menuFireAt = 0;
   function menuAction(label, fn, isDanger = false) {
     const div = document.createElement('div');
     div.className = 'ctx-item' + (isDanger ? ' danger' : '');
     div.textContent = label;
-    div.addEventListener('click', (e) => { e.stopPropagation(); hideContextMenu(); fn(); });
+    let fired = false;
+    // 关键：菜单项必须在 pointerdown 就执行动作。窗口是按命中矩形做鼠标穿透的，
+    // 一旦菜单被收起 / 窗口切成穿透，mouseup 会落空，click 事件根本不会生成 ——
+    // 这正是「菜单能展开、但每一项点了都没反应」的根因。
+    const fire = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (fired) return;
+      fired = true;
+      menuFireAt = Date.now();
+      hideContextMenu();
+      try { fn(); } catch (err) { showToast('操作失败：' + err); }
+    };
+    div.addEventListener('pointerdown', fire);
+    div.addEventListener('click', fire);
     ctxMenu.appendChild(div);
   }
   function menuSep() {
     const sep = document.createElement('div'); sep.className = 'ctx-sep'; ctxMenu.appendChild(sep);
   }
-  function openMenuAt(x, y) {
-    ctxMenu.style.left = Math.max(4, Math.min(window.innerWidth - 210, x)) + 'px';
-    ctxMenu.style.top = Math.max(4, Math.min(window.innerHeight - 340, y)) + 'px';
+  function openMenuAt(x, y, owner = 'menu') {
+    // 先显示到原点量真实尺寸，再按视口夹取，长菜单也不会被顶出屏幕
+    ctxMenu.dataset.owner = owner;
+    ctxMenu.style.left = '0px';
+    ctxMenu.style.top = '0px';
     ctxMenu.style.display = 'flex';
+    const mw = ctxMenu.offsetWidth || 210;
+    const mh = ctxMenu.offsetHeight || 300;
+    const left = Math.max(6, Math.min(window.innerWidth - mw - 8, x));
+    const top = Math.max(6, Math.min(window.innerHeight - mh - 8, y));
+    ctxMenu.style.left = left + 'px';
+    ctxMenu.style.top = top + 'px';
     syncHitRects();
-    // 告诉钩子层「菜单开着」：之后任意位置的左键按下都先用来收菜单，
-    // 这样点空白桌面（穿透区）也能关掉，而不是只能再点一下图标
-    if (invoke) invoke('set_context_menu_open', { open: true }).catch(() => {});
+    // 把菜单矩形同步给鼠标钩子：点在菜单内时钩子必须放行，
+    // 否则它广播的 close-context-menu 会在 mouseup 之前把菜单藏掉。
+    if (invoke) invoke('set_context_menu_open', { open: true, rect: [left, top, mw, mh] }).catch(() => {});
   }
 
   async function createNewInBundle(kind, quiet = false) {
@@ -2603,8 +2643,12 @@
   // 钩子层不再吞右键，普通桌面模式下鼠标本就穿透；顶层呼出模式下由
   // window 的 contextmenu 事件调用后端把消息转给 Explorer 桌面视图。
   // 自定义菜单只保留给 DeskAura 盒子内的图标 / 标题栏元素。
-  // 钩子层在任意左键按下时通知收菜单（空白桌面是穿透的，WebView 收不到点击）
-  listen('close-context-menu', () => { hideContextMenu(); });
+  // 钩子层只在「菜单矩形之外」的左键按下时通知收菜单（空白桌面是穿透的，WebView 收不到点击）
+  listen('close-context-menu', () => {
+    // 刚在菜单项上按下过就不再响应广播，避免动作重复执行
+    if (Date.now() - menuFireAt < 500) return;
+    hideContextMenu();
+  });
 
   function showContextMenu(x, y, item, currentBox) {
     ctxMenu.innerHTML = '';
@@ -2681,7 +2725,8 @@
   function hideContextMenu() {
     if (ctxMenu.style.display === 'none') return;
     ctxMenu.style.display = 'none';
-    if (invoke) invoke('set_context_menu_open', { open: false }).catch(() => {});
+    delete ctxMenu.dataset.owner;
+    if (invoke) invoke('set_context_menu_open', { open: false, rect: null }).catch(() => {});
     syncHitRects();
   }
   window.addEventListener('click', (e) => {
@@ -2690,7 +2735,7 @@
   });
   // 捕获阶段先收菜单，避免某些控件吞掉 click 导致菜单残留
   window.addEventListener('pointerdown', (e) => {
-    if (ctxMenu.style.display === 'flex' && !e.target.closest('#ctx-menu')) hideContextMenu();
+    if (ctxMenu.style.display === 'flex' && !e.target.closest('#ctx-menu, #btn-pill-more')) hideContextMenu();
   }, true);
   window.addEventListener('blur', () => hideContextMenu());
 
@@ -2733,6 +2778,9 @@
     const btn = document.getElementById('btn-desk-icons');
     btn.classList.toggle('active', hideNativeDeskIcons);
     btn.textContent = hideNativeDeskIcons ? '🖥️ 恢复原图标' : '🖥️ 隐藏原图标';
+    // 「⋯」上有状态点，隐藏了系统图标时一眼能看出来
+    const more = document.getElementById('btn-pill-more');
+    if (more) more.classList.toggle('has-active', hideNativeDeskIcons);
   }
   function applyNativeDesktopIconsState(hide) {
     hideNativeDeskIcons = hide;
@@ -2761,6 +2809,26 @@
     });
     saveState(); renderDesktop();
   }
+
+  // 顶部胶囊只留高频操作，其余全部收进「⋯」下拉，短一半且分组清晰
+  function openPillMoreMenu(anchor) {
+    const r = anchor.getBoundingClientRect();
+    const click = (id) => { const b = document.getElementById(id); if (b) b.click(); };
+    ctxMenu.innerHTML = '';
+    menuAction('📝 新建文本文档', () => click('btn-new-file'));
+    menuAction('📁 新建文件夹', () => click('btn-new-folder'));
+    menuSep();
+    menuAction(hideNativeDeskIcons ? '🖥️ 恢复 Windows 原桌面图标' : '🖥️ 隐藏 Windows 原桌面图标', () => click('btn-desk-icons'));
+    menuAction('🔄 清理图标缓存并刷新', () => click('btn-refresh'));
+    menuSep();
+    menuAction('✕ 退出 DeskAura', () => click('btn-quit'), true);
+    openMenuAt(r.right - 220, r.bottom + 8, 'pill-more');
+  }
+  document.getElementById('btn-pill-more').addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (ctxMenu.style.display === 'flex' && ctxMenu.dataset.owner === 'pill-more') { hideContextMenu(); return; }
+    openPillMoreMenu(e.currentTarget);
+  });
 
   document.getElementById('btn-add-box').addEventListener('click', () => openDiyModal(null));
   document.getElementById('btn-new-file').addEventListener('click', () => createNewInBundle('file'));

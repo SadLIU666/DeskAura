@@ -46,6 +46,11 @@ static FALLBACK_POLL: AtomicBool = AtomicBool::new(false);
 static MENU_OPEN: AtomicBool = AtomicBool::new(false);
 /// 本次左键按下是否已被吃掉（抬起也一起吞，避免半截点击落到桌面）
 static LEFT_SUPPRESSED: AtomicBool = AtomicBool::new(false);
+/// 自定义菜单在 CSS 坐标下的矩形；宽高为 0 表示没有菜单
+static MENU_X: AtomicI32 = AtomicI32::new(0);
+static MENU_Y: AtomicI32 = AtomicI32::new(0);
+static MENU_W: AtomicI32 = AtomicI32::new(0);
+static MENU_H: AtomicI32 = AtomicI32::new(0);
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
@@ -140,14 +145,31 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPA
             if msg == WM_MOUSEMOVE {
                 handle_move(ctx, &ms.pt);
             } else if msg == WM_LBUTTONDOWN {
-                // 菜单打开时，点哪儿都应该先收掉菜单（和系统原生右键菜单一致）
+                // 菜单打开时，只有点在菜单外才收菜单（和系统原生右键菜单一致）。
+                // 点在菜单内必须原样放行：若此时广播 close-context-menu，
+                // 前端会在 mouseup 之前把 display 改成 none，click 永远不触发，
+                // 所有菜单项都会变成「点了没反应」。
                 if MENU_OPEN.load(Ordering::SeqCst) {
-                    // 立刻在钩子层自清标记：即使前端异常没回来关菜单，
-                    // 也绝不会持续吞左键把桌面点死
-                    MENU_OPEN.store(false, Ordering::SeqCst);
-                    let _ = ctx.tx.send(MouseMsg::CloseMenu);
-                    // 落在空白桌面上就吞掉这一下，避免顺带选中 / 清空桌面图标
+                    let (rx, ry) = css_coords(&ms.pt);
+                    let mx = MENU_X.load(Ordering::Relaxed) as f64;
+                    let my = MENU_Y.load(Ordering::Relaxed) as f64;
+                    let mw = MENU_W.load(Ordering::Relaxed) as f64;
+                    let mh = MENU_H.load(Ordering::Relaxed) as f64;
+                    let in_menu = mw > 0.0 && mh > 0.0
+                        && rx >= mx - 4.0 && rx <= mx + mw + 4.0
+                        && ry >= my - 4.0 && ry <= my + mh + 4.0;
+                    if in_menu {
+                        return CallNextHookEx(None, code, wparam, lparam);
+                    }
+                    // 只有落在「穿透的桌面背景」上，WebView 才真的收不到点击，
+                    // 这时才由钩子广播收菜单并吞掉这一下（避免顺带选中桌面图标）。
+                    // 其余 WebView 区域内的点击一律放行：前端的 pointerdown
+                    // 捕获监听会自己收菜单，钩子抢先广播只会让 click 丢失。
                     if desktop_under_cursor(&ms.pt) {
+                        MENU_OPEN.store(false, Ordering::SeqCst);
+                        MENU_W.store(0, Ordering::Relaxed);
+                        MENU_H.store(0, Ordering::Relaxed);
+                        let _ = ctx.tx.send(MouseMsg::CloseMenu);
                         LEFT_SUPPRESSED.store(true, Ordering::SeqCst);
                         return LRESULT(1);
                     }
@@ -173,10 +195,23 @@ pub fn unhook_mouse_hook() {
     }
 }
 
-/// 前端菜单开关时同步给钩子层：打开后钩子会接管一次左键按下用来关菜单
-pub fn set_context_menu_open(open: bool) {
-    MENU_OPEN.store(open, Ordering::SeqCst);
-    if !open {
+/// 前端菜单开关时同步给钩子层：打开后，钩子只对菜单矩形外的左键
+/// 接管一次用来关菜单；矩形内的点击全部放行给 WebView。
+pub fn set_context_menu_open(open: bool, rect: Option<Vec<f64>>) {
+    if open {
+        if let Some(r) = rect {
+            if r.len() >= 4 {
+                MENU_X.store(r[0].floor() as i32, Ordering::Relaxed);
+                MENU_Y.store(r[1].floor() as i32, Ordering::Relaxed);
+                MENU_W.store(r[2].ceil() as i32, Ordering::Relaxed);
+                MENU_H.store(r[3].ceil() as i32, Ordering::Relaxed);
+            }
+        }
+        MENU_OPEN.store(true, Ordering::SeqCst);
+    } else {
+        MENU_OPEN.store(false, Ordering::SeqCst);
+        MENU_W.store(0, Ordering::Relaxed);
+        MENU_H.store(0, Ordering::Relaxed);
         LEFT_SUPPRESSED.store(false, Ordering::SeqCst);
     }
 }
