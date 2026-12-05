@@ -512,12 +512,12 @@
           </div>
         </div>
         <div class="form-row" style="margin-bottom:6px;">
-          <div class="form-row-inline"><span>图标左右间距（列间距）</span><span id="val-gapx">24px</span></div>
-          <input type="range" id="diy-gapx" min="0" max="96" step="1" value="24" />
+          <div class="form-row-inline"><span>图标左右间距（列间距）</span><span id="val-gapx">63px</span></div>
+          <input type="range" id="diy-gapx" min="0" max="96" step="1" value="63" />
         </div>
         <div class="form-row" style="margin-bottom:6px;">
-          <div class="form-row-inline"><span>图标上下间距（行间距）</span><span id="val-gapy">30px</span></div>
-          <input type="range" id="diy-gapy" min="0" max="110" step="1" value="30" />
+          <div class="form-row-inline"><span>图标上下间距（行间距）</span><span id="val-gapy">19px</span></div>
+          <input type="range" id="diy-gapy" min="0" max="110" step="1" value="19" />
         </div>
         <div class="form-row-inline">
           <span>极简模式（隐藏图标下方文字）</span>
@@ -643,26 +643,23 @@
 
   let boxes = JSON.parse(localStorage.getItem('deskaura_boxes_v2') || 'null') || DEFAULT_BOXES;
 
-  // ===== 间距默认值升级（v0.6.3）：v0.6.2 的老默认值偏挤，这里把"恰好等于旧预设"的盒子
-  // 平滑迁移到更宽松的新预设；用户自己调过的非预设值原样保留，不做任何覆盖 =====
-  const GAP_SCHEMA_VER = 2;
-  const OLD_GAP_TO_NEW = {
-    '8/12': { x: 14, y: 20 },   // 老 compact
-    '14/22': { x: 24, y: 30 },  // 老 normal
-    '24/32': { x: 36, y: 46 }   // 老 spacious
-  };
-  (function migrateGapsToLooser() {
+  // ===== 间距统一（v0.6.4）：用户指定左右 63px / 上下 19px 作为所有文件格子的默认间距。
+  // 只在版本号变化时执行一次，之后用户在 DIY 面板里的手动调整不会被覆盖 =====
+  const GAP_SCHEMA_VER = 3;
+  const UNIFIED_GAP = { x: 63, y: 19 };
+  (function unifyBoxGaps() {
     if (Number(localStorage.getItem('deskaura_gap_schema')) === GAP_SCHEMA_VER) return;
-    let migrated = 0;
+    let changed = 0;
     boxes.forEach(b => {
       if (!b || b.widgetType !== 'files') return;
-      if (b.gapX === undefined || b.gapX === null || b.gapY === undefined || b.gapY === null) return;
-      const key = `${Number(b.gapX)}/${Number(b.gapY)}`;
-      const next = OLD_GAP_TO_NEW[key];
-      if (next) { b.gapX = next.x; b.gapY = next.y; migrated++; }
+      if (Number(b.gapX) !== UNIFIED_GAP.x || Number(b.gapY) !== UNIFIED_GAP.y) {
+        b.gapX = UNIFIED_GAP.x;
+        b.gapY = UNIFIED_GAP.y;
+        changed++;
+      }
     });
-    localStorage.setItem('deskaura_gap_schema', String(GAP_SCHEMA_VER));
-    if (migrated) localStorage.setItem('deskaura_boxes_v2', JSON.stringify(boxes));
+    try { localStorage.setItem('deskaura_gap_schema', String(GAP_SCHEMA_VER)); } catch (_) {}
+    if (changed) { try { localStorage.setItem('deskaura_boxes_v2', JSON.stringify(boxes)); } catch (_) {} }
   })();
 
   let manualMap = JSON.parse(localStorage.getItem('deskaura_manual_map') || '{}');
@@ -1961,7 +1958,7 @@
   let selectedIconSize = 44;
   let selectedDensity = 'normal';
   // 图标间距（可调，左右 = 列间距 / 上下 = 行间距）
-  const GAP_PRESETS = { compact: { x: 14, y: 20 }, normal: { x: 24, y: 30 }, spacious: { x: 36, y: 46 } };
+  const GAP_PRESETS = { compact: { x: 44, y: 14 }, normal: { x: 63, y: 19 }, spacious: { x: 80, y: 26 } };
   let selectedGapX = GAP_PRESETS.normal.x;
   let selectedGapY = GAP_PRESETS.normal.y;
   // DIY 面板里拖动间距会即时预览，取消时用它还原（避免取消后视觉已变、数据没存）

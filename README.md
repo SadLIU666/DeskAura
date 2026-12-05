@@ -4,9 +4,15 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.6.3_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.3/DeskAura_0.6.3_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.6.3_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.3/DeskAura_0.6.3_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.6.4_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.4/DeskAura_0.6.4_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.6.4_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.4/DeskAura_0.6.4_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.6.4 更新内容
+
+- **默认间距统一为 63 / 19 px**：左右 63px、上下 19px 作为所有文件格子的出厂默认，升级后已有的格子也会一次性对齐到这个值
+- 间距迁移只执行一次，之后在 DIY 面板里自行调整的值不会被覆盖
+- 密度预设同步更新：紧凑 44/14、标准 63/19、宽松 80/26
 
 ## v0.6.3 更新内容
 
