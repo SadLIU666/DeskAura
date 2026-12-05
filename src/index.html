@@ -2013,26 +2013,29 @@
     } catch (e) { showToast('导出失败：' + e); }
   });
 
+  async function applyImportedConfig(parsed) {
+    if (Array.isArray(parsed.boxes)) boxes = parsed.boxes;
+    if (parsed.manualMap) manualMap = parsed.manualMap;
+    if (typeof parsed.hideNativeDeskIcons === 'boolean') applyNativeDesktopIconsState(parsed.hideNativeDeskIcons);
+    if (typeof parsed.autoCollapsePill === 'boolean') { autoCollapsePill = parsed.autoCollapsePill; applyPillAutoCollapseState(); }
+    if (parsed.glassPreset) applyGlassPreset(parsed.glassPreset);
+    if (Array.isArray(parsed.clipboardHistory)) clipboardHistory = parsed.clipboardHistory;
+    if (Array.isArray(parsed.todoList)) todoList = parsed.todoList;
+    if (parsed.noteData) noteData = parsed.noteData;
+    portalNavStack = {};
+    saveState();
+    saveWidgetData();
+    syncClipboardBackendState();
+    closeModal();
+    await init();
+  }
+
   document.getElementById('btn-import-cfg').addEventListener('click', async () => {
     if (!invoke) return;
     const raw = await invoke('import_config_json');
     if (raw) {
       try {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed.boxes)) boxes = parsed.boxes;
-        if (parsed.manualMap) manualMap = parsed.manualMap;
-        if (typeof parsed.hideNativeDeskIcons === 'boolean') applyNativeDesktopIconsState(parsed.hideNativeDeskIcons);
-        if (typeof parsed.autoCollapsePill === 'boolean') { autoCollapsePill = parsed.autoCollapsePill; applyPillAutoCollapseState(); }
-        if (parsed.glassPreset) applyGlassPreset(parsed.glassPreset);
-        if (Array.isArray(parsed.clipboardHistory)) clipboardHistory = parsed.clipboardHistory;
-        if (Array.isArray(parsed.todoList)) todoList = parsed.todoList;
-        if (parsed.noteData) noteData = parsed.noteData;
-        portalNavStack = {};
-        saveState();
-        saveWidgetData();
-        syncClipboardBackendState();
-        closeModal();
-        await init();
+        await applyImportedConfig(JSON.parse(raw));
         showToast('已成功导入并恢复桌面布局与数据');
       } catch (e) { showToast('配置文件格式无效'); }
     }
@@ -2278,7 +2281,13 @@
   document.getElementById('btn-new-file').addEventListener('click', () => createNewInBundle('file'));
   document.getElementById('btn-new-folder').addEventListener('click', () => createNewInBundle('folder'));
   document.getElementById('btn-arrange').addEventListener('click', arrangeAllBoxes);
-  document.getElementById('btn-settings').addEventListener('click', openSysModal);
+  document.getElementById('btn-settings').addEventListener('click', async () => {
+    // 打开独立设置窗口（仿 DeskBox 布局）；不可用时回退到内置弹窗
+    if (invoke) {
+      try { await invoke('open_settings_window'); return; } catch (_) {}
+    }
+    openSysModal();
+  });
 
   const searchBar = document.getElementById('search-bar');
   const searchInput = document.getElementById('search-input');
@@ -2425,6 +2434,49 @@
     listen('blank-context-menu', (ev) => {
       showBlankContextMenu(ev.payload.x, ev.payload.y);
     });
+    listen('hotkeys-status', (ev) => {
+      const s = ev.payload || {};
+      const failed = [];
+      if (s.peek === false) failed.push('Alt+Space');
+      if (s.search === false) failed.push('Alt+F');
+      if (s.boxes === false) failed.push('Alt+H');
+      if (failed.length) showToast('⚠ 快捷键注册失败：' + failed.join(' / ') + '，可能被其他软件占用');
+    });
+    listen('settings-changed', (ev) => {
+      const p = ev.payload || {};
+      const key = p.key, value = p.value;
+      if (key === 'glassPreset') { applyGlassPreset(value); saveState(); }
+      else if (key === 'autoCollapsePill') { autoCollapsePill = !!value; saveState(); applyPillAutoCollapseState(); }
+      else if (key === 'hideNativeDeskIcons') {
+        if (hideNativeDeskIcons !== !!value) {
+          hideNativeDeskIcons = !!value;
+          lastNativeHidden = hideNativeDeskIcons;
+          saveState();
+          updateDeskIconsButtonUI();
+          const chk = document.getElementById('chk-hide-desk-icons');
+          if (chk) chk.checked = !!value;
+        }
+      }
+      else if (key === 'reset_layout') {
+        boxes = JSON.parse(JSON.stringify(DEFAULT_BOXES));
+        manualMap = {};
+        portalNavStack = {};
+        saveState();
+        init();
+        showToast('已恢复默认布局');
+      }
+    });
+    listen('config-imported', async (ev) => {
+      try {
+        await applyImportedConfig(JSON.parse(ev.payload));
+        showToast('已从设置窗口恢复桌面布局与数据');
+      } catch (_) { showToast('配置文件格式无效'); }
+    });
+    listen('clip-history-cleared', () => {
+      clipboardHistory = [];
+      saveWidgetData();
+      renderDesktop(searchInput.value);
+    });
   }
 
   window.addEventListener('contextmenu', (e) => {
@@ -2436,6 +2488,10 @@
   updateDeskIconsButtonUI();
   applyPillAutoCollapseState();
   syncClipboardBackendState();
+  if (invoke) {
+    // 同步「自动收纳」开关到后端
+    invoke('set_auto_organize', { enable: localStorage.getItem('deskaura_auto_organize') !== '0' }).catch(() => {});
+  }
   if (hideNativeDeskIcons && invoke) invoke('toggle_native_desktop_icons', { hide: true });
   init();
 </script>

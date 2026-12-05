@@ -40,4 +40,5 @@ pub struct AppState {
     pub watcher: Mutex<Option<RecommendedWatcher>>,
     pub watched_paths: Mutex<Vec<PathBuf>>,
     pub desktop_icons_hidden: Arc<AtomicBool>,
+    pub auto_organize: Arc<AtomicBool>,
 }

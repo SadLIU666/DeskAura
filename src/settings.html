@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DeskAura 设置</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --sidebar-bg: rgba(245, 247, 250, 0.88);
+      --card-bg: #ffffff;
+      --card-border: rgba(0, 0, 0, 0.06);
+      --text-1: #1b1f27;
+      --text-2: #7a8291;
+      --accent: #2f6bff;
+      --accent-soft: rgba(47, 107, 255, 0.10);
+      --nav-active: #e8eaf0;
+      --input-bg: #ffffff;
+      --input-border: rgba(0, 0, 0, 0.14);
+      --hover: rgba(0, 0, 0, 0.045);
+      --danger: #d64545;
+      --shadow: 0 8px 28px rgba(16, 24, 40, 0.08);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #1c1e24;
+        --sidebar-bg: rgba(28, 30, 36, 0.92);
+        --card-bg: #26282f;
+        --card-border: rgba(255, 255, 255, 0.07);
+        --text-1: #e8eaef;
+        --text-2: #9aa1ad;
+        --nav-active: #33363f;
+        --input-bg: #2e3038;
+        --input-border: rgba(255, 255, 255, 0.16);
+        --hover: rgba(255, 255, 255, 0.06);
+        --accent-soft: rgba(79, 129, 255, 0.16);
+        --shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+      }
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif; }
+    html, body { height: 100%; overflow: hidden; }
+    body { background: var(--bg); color: var(--text-1); user-select: none; }
+
+    /* ===== 标题栏 ===== */
+    #titlebar {
+      height: 42px; display: flex; align-items: center; justify-content: space-between;
+      padding: 0 0 0 14px; background: var(--sidebar-bg);
+      -webkit-app-region: drag;
+    }
+    #titlebar .tb-left { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--text-1); }
+    #titlebar .app-icon { width: 20px; height: 20px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 13px; }
+    .tb-btns { display: flex; height: 100%; -webkit-app-region: no-drag; }
+    .tb-btn {
+      width: 46px; height: 100%; border: none; background: transparent; color: var(--text-1);
+      font-size: 13px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+      transition: background .15s;
+    }
+    .tb-btn:hover { background: var(--hover); }
+    .tb-btn.close:hover { background: #e5484d; color: #fff; }
+
+    .layout { display: flex; height: calc(100% - 42px); }
+
+    /* ===== 侧边栏 ===== */
+    #sidebar {
+      width: 240px; flex-shrink: 0; background: var(--sidebar-bg);
+      padding: 10px 14px 14px; display: flex; flex-direction: column; gap: 8px;
+      border-right: 1px solid var(--card-border);
+    }
+    #search-box { position: relative; margin: 2px 0 10px; }
+    #search-box input {
+      width: 100%; height: 34px; border-radius: 8px; border: 1px solid var(--input-border);
+      background: var(--input-bg); padding: 0 32px 0 12px; font-size: 13px; color: var(--text-1); outline: none;
+    }
+    #search-box input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+    #search-box .s-icon { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: 13px; color: var(--text-2); pointer-events: none; }
+    .nav-item {
+      display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 8px;
+      font-size: 13.5px; cursor: pointer; color: var(--text-1); transition: background .15s;
+    }
+    .nav-item:hover { background: var(--hover); }
+    .nav-item.active { background: var(--nav-active); font-weight: 600; }
+    .nav-item .n-ico { font-size: 15px; width: 20px; text-align: center; }
+
+    /* ===== 内容区 ===== */
+    #content { flex: 1; overflow-y: auto; padding: 34px 44px 48px; }
+    #content::-webkit-scrollbar { width: 8px; }
+    #content::-webkit-scrollbar-thumb { background: rgba(128,128,128,.3); border-radius: 4px; }
+    .page { display: none; max-width: 780px; }
+    .page.active { display: block; }
+    .page-title { font-size: 26px; font-weight: 700; margin-bottom: 24px; }
+    .group-label { font-size: 13.5px; font-weight: 600; color: var(--text-1); margin: 22px 2px 10px; }
+    .group-label:first-of-type { margin-top: 0; }
+
+    .card {
+      background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 10px;
+      padding: 15px 18px; display: flex; align-items: center; gap: 14px; margin-bottom: 10px;
+      box-shadow: var(--shadow); transition: transform .15s;
+    }
+    .card:hover { transform: translateY(-1px); }
+    .c-ico {
+      width: 34px; height: 34px; border-radius: 8px; background: var(--accent-soft);
+      display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0;
+    }
+    .c-main { flex: 1; min-width: 0; }
+    .c-title { font-size: 14px; font-weight: 600; }
+    .c-sub { font-size: 12px; color: var(--text-2); margin-top: 3px; line-height: 1.5; }
+    .c-sub.warn { color: #d97706; }
+    .c-sub.ok { color: #16a34a; }
+    .c-sub.err { color: var(--danger); }
+
+    /* 控件 */
+    select {
+      height: 32px; border-radius: 7px; border: 1px solid var(--input-border); background: var(--input-bg);
+      color: var(--text-1); font-size: 13px; padding: 0 10px; outline: none; cursor: pointer; min-width: 130px;
+    }
+    select:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+    .switch { position: relative; width: 42px; height: 22px; flex-shrink: 0; cursor: pointer; }
+    .switch input { display: none; }
+    .switch .track {
+      position: absolute; inset: 0; border-radius: 11px; background: rgba(120,128,140,.45); transition: background .2s;
+    }
+    .switch .thumb {
+      position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%;
+      background: #fff; transition: left .2s; box-shadow: 0 1px 3px rgba(0,0,0,.3);
+    }
+    .switch input:checked + .track { background: var(--accent); }
+    .switch input:checked + .track .thumb { left: 23px; }
+    .btn {
+      height: 32px; padding: 0 16px; border-radius: 7px; border: 1px solid var(--input-border);
+      background: var(--input-bg); color: var(--text-1); font-size: 13px; cursor: pointer; transition: all .15s;
+      white-space: nowrap;
+    }
+    .btn:hover { border-color: var(--accent); color: var(--accent); }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn.primary:hover { opacity: .9; color: #fff; }
+    .btn.danger-text:hover { border-color: var(--danger); color: var(--danger); }
+    .kbd {
+      display: inline-block; padding: 3px 9px; border-radius: 6px; background: var(--accent-soft);
+      color: var(--accent); font-size: 12px; font-weight: 600; margin-right: 6px; font-family: Consolas, monospace;
+    }
+    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+    .dot.ok { background: #16a34a; } .dot.err { background: var(--danger); }
+    #toast {
+      position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%) translateY(20px);
+      background: rgba(28,30,36,.92); color: #fff; font-size: 13px; padding: 10px 20px; border-radius: 9px;
+      opacity: 0; pointer-events: none; transition: all .25s; z-index: 99; max-width: 80%;
+    }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div id="titlebar">
+    <div class="tb-left"><span class="app-icon">💠</span><span>DeskAura 设置</span></div>
+    <div class="tb-btns">
+      <button class="tb-btn" id="btn-min" title="最小化">─</button>
+      <button class="tb-btn" id="btn-max" title="最大化/还原">▢</button>
+      <button class="tb-btn close" id="btn-close" title="关闭">✕</button>
+    </div>
+  </div>
+
+  <div class="layout">
+    <div id="sidebar">
+      <div id="search-box">
+        <input id="search-input" type="text" placeholder="搜索设置" autocomplete="off" />
+        <span class="s-icon">🔍</span>
+      </div>
+      <div class="nav-item active" data-page="general"><span class="n-ico">🏠</span>常规</div>
+      <div class="nav-item" data-page="appearance"><span class="n-ico">🎨</span>外观</div>
+      <div class="nav-item" data-page="window"><span class="n-ico">🪟</span>窗口与交互</div>
+      <div class="nav-item" data-page="files"><span class="n-ico">📂</span>文件与整理</div>
+      <div class="nav-item" data-page="widgets"><span class="n-ico">🧩</span>功能格子</div>
+      <div class="nav-item" data-page="backup"><span class="n-ico">💾</span>数据与备份</div>
+      <div class="nav-item" data-page="about"><span class="n-ico">ℹ️</span>关于</div>
+    </div>
+
+    <div id="content">
+      <!-- 常规 -->
+      <div class="page active" data-page="general">
+        <div class="page-title">常规</div>
+        <div class="card" data-search="开机自动启动 自启动 后台">
+          <div class="c-ico">🚩</div>
+          <div class="c-main">
+            <div class="c-title">开机自动启动</div>
+            <div class="c-sub" id="sub-autostart">登录 Windows 后在后台启动 DeskAura</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="sw-autostart" /><span class="track"><span class="thumb"></span></span></label>
+        </div>
+        <div class="card" data-search="静默启动 隐藏盒子 启动">
+          <div class="c-ico">👁️</div>
+          <div class="c-main">
+            <div class="c-title">启动时自动折叠工具条</div>
+            <div class="c-sub">启动后工具条自动收起为小圆钮，保持桌面简洁</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="sw-auto-pill" /><span class="track"><span class="thumb"></span></span></label>
+        </div>
+        <div class="card" data-search="新手引导 使用说明 帮助 文档">
+          <div class="c-ico">📖</div>
+          <div class="c-main">
+            <div class="c-title">新手引导</div>
+            <div class="c-sub">查看盒子创建、文件收纳、功能格子与快捷键说明</div>
+          </div>
+          <button class="btn" id="btn-guide">查看</button>
+        </div>
+      </div>
+
+      <!-- 外观 -->
+      <div class="page" data-page="appearance">
+        <div class="page-title">外观</div>
+        <div class="card" data-search="应用主题 玻璃 液态 水晶 曜石 主题">
+          <div class="c-ico">🎨</div>
+          <div class="c-main">
+            <div class="c-title">应用主题</div>
+            <div class="c-sub">选择 DeskAura 桌面层与盒子的玻璃质感主题</div>
+          </div>
+          <select id="sel-glass">
+            <option value="liquid">液态玻璃</option>
+            <option value="crystal">水晶</option>
+            <option value="obsidian">曜石</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 窗口与交互 -->
+      <div class="page" data-page="window">
+        <div class="page-title">窗口与交互</div>
+        <div class="group-label">全局快捷键</div>
+        <div class="card" data-search="快捷键 Alt Space F H 呼出 搜索 显隐">
+          <div class="c-ico">⌨️</div>
+          <div class="c-main">
+            <div class="c-title">全局快捷键</div>
+            <div class="c-sub" id="sub-hotkeys">
+              <span class="kbd">Alt+Space</span>顶层呼出
+              <span class="kbd">Alt+F</span>全局搜索
+              <span class="kbd">Alt+H</span>显隐盒子
+            </div>
+          </div>
+          <div class="c-sub" id="hotkey-status" style="flex-shrink:0;">检测中…</div>
+        </div>
+        <div class="group-label">布局与排列</div>
+        <div class="card" data-search="整齐排列 排列 盒子 布局">
+          <div class="c-ico">📐</div>
+          <div class="c-main">
+            <div class="c-title">一键整齐排列</div>
+            <div class="c-sub">将桌面上所有分类盒子按网格重新排列</div>
+          </div>
+          <button class="btn" id="btn-arrange">排列</button>
+        </div>
+        <div class="card" data-search="隐藏 原桌面图标 桌面图标 显示">
+          <div class="c-ico">🖥️</div>
+          <div class="c-main">
+            <div class="c-title">隐藏原生桌面图标</div>
+            <div class="c-sub">隐藏 Windows 原生桌面图标，由 DeskAura 盒子接管显示</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="sw-desk-icons" /><span class="track"><span class="thumb"></span></span></label>
+        </div>
+      </div>
+
+      <!-- 文件与整理 -->
+      <div class="page" data-page="files">
+        <div class="page-title">文件与整理</div>
+        <div class="card" data-search="自动收纳 新文件 归类 收纳">
+          <div class="c-ico">🧹</div>
+          <div class="c-main">
+            <div class="c-title">自动收纳新文件</div>
+            <div class="c-sub">桌面新建的文件静置 2.5 秒后自动归入「新建文件」文件夹</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="sw-auto-organize" /><span class="track"><span class="thumb"></span></span></label>
+        </div>
+        <div class="card" data-search="新建文件 文件夹 位置 打开">
+          <div class="c-ico">📂</div>
+          <div class="c-main">
+            <div class="c-title">「新建文件」文件夹</div>
+            <div class="c-sub" id="sub-bundle-path">读取中…</div>
+          </div>
+          <button class="btn" id="btn-open-bundle">打开</button>
+        </div>
+      </div>
+
+      <!-- 功能格子 -->
+      <div class="page" data-page="widgets">
+        <div class="page-title">功能格子</div>
+        <div class="card" data-search="剪贴板 监听 历史 密码 隐私">
+          <div class="c-ico">📋</div>
+          <div class="c-main">
+            <div class="c-title">剪贴板监听</div>
+            <div class="c-sub">随剪贴板格子自动启停；密码管理器标记的敏感内容自动跳过；历史最多保留 50 条</div>
+          </div>
+          <button class="btn danger-text" id="btn-clear-clip">清空历史</button>
+        </div>
+        <div class="card" data-search="随记 待办 天气 格子">
+          <div class="c-ico">📝</div>
+          <div class="c-main">
+            <div class="c-title">随记与待办</div>
+            <div class="c-sub">随记内容自动保存，可开启「自动粘贴剪贴板」；随记可一键导出为 Markdown 到「新建文件」</div>
+          </div>
+        </div>
+        <div class="card" data-search="天气 温度 城市">
+          <div class="c-ico">🌤️</div>
+          <div class="c-main">
+            <div class="c-title">天气</div>
+            <div class="c-sub">根据网络位置自动定位，数据来自 open-meteo，离线时使用缓存</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 数据与备份 -->
+      <div class="page" data-page="backup">
+        <div class="page-title">数据与备份</div>
+        <div class="card" data-search="导出 备份 配置 桌面">
+          <div class="c-ico">📤</div>
+          <div class="c-main">
+            <div class="c-title">导出备份到桌面</div>
+            <div class="c-sub">将盒子布局、映射与全部格子数据导出为 DeskAura_Backup.json</div>
+          </div>
+          <button class="btn primary" id="btn-export">导出</button>
+        </div>
+        <div class="card" data-search="导入 恢复 配置 备份">
+          <div class="c-ico">📥</div>
+          <div class="c-main">
+            <div class="c-title">导入恢复配置</div>
+            <div class="c-sub">从备份 JSON 恢复桌面布局与数据</div>
+          </div>
+          <button class="btn" id="btn-import">导入</button>
+        </div>
+        <div class="card" data-search="图标 缓存 清理">
+          <div class="c-ico">🧽</div>
+          <div class="c-main">
+            <div class="c-title">清理图标缓存</div>
+            <div class="c-sub">图标显示异常时清理缓存并刷新桌面</div>
+          </div>
+          <button class="btn" id="btn-clear-cache">清理</button>
+        </div>
+        <div class="card" data-search="恢复默认 布局 重置">
+          <div class="c-ico">↩️</div>
+          <div class="c-main">
+            <div class="c-title">恢复默认布局</div>
+            <div class="c-sub">清空全部盒子与映射，恢复初始桌面布局（不影响格子数据）</div>
+          </div>
+          <button class="btn danger-text" id="btn-reset">重置</button>
+        </div>
+      </div>
+
+      <!-- 关于 -->
+      <div class="page" data-page="about">
+        <div class="page-title">关于</div>
+        <div class="card" data-search="版本 about version">
+          <div class="c-ico">💠</div>
+          <div class="c-main">
+            <div class="c-title">DeskAura</div>
+            <div class="c-sub" id="sub-version">版本读取中…</div>
+          </div>
+        </div>
+        <div class="card" data-search="GitHub 仓库 源码">
+          <div class="c-ico">🐙</div>
+          <div class="c-main">
+            <div class="c-title">GitHub 仓库</div>
+            <div class="c-sub">github.com/SadLIU666/DeskAura — 源码与使用说明</div>
+          </div>
+          <button class="btn" id="btn-github">打开</button>
+        </div>
+        <div class="card" data-search="更新 升级 release 下载">
+          <div class="c-ico">🔄</div>
+          <div class="c-main">
+            <div class="c-title">检查更新</div>
+            <div class="c-sub">前往 GitHub Releases 下载最新版本</div>
+          </div>
+          <button class="btn" id="btn-update">前往</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <script>
+    const { invoke, listen } = window.__TAURI__ || {};
+    const { getCurrentWindow } = window.__TAURI__?.window || {};
+
+    // ===== 标题栏 =====
+    const curWin = getCurrentWindow ? getCurrentWindow() : null;
+    document.getElementById('btn-min').addEventListener('click', () => curWin && curWin.minimize());
+    document.getElementById('btn-max').addEventListener('click', () => curWin && curWin.toggleMaximize());
+    document.getElementById('btn-close').addEventListener('click', () => curWin && curWin.hide());
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      clearTimeout(t._timer);
+      t._timer = setTimeout(() => t.classList.remove('show'), 2600);
+    }
+
+    // ===== 导航 =====
+    const navItems = document.querySelectorAll('.nav-item');
+    const pages = document.querySelectorAll('.page');
+    navItems.forEach(item => {
+      item.addEventListener('click', () => {
+        navItems.forEach(n => n.classList.remove('active'));
+        item.classList.add('active');
+        pages.forEach(p => p.classList.toggle('active', p.dataset.page === item.dataset.page));
+        document.getElementById('content').scrollTop = 0;
+      });
+    });
+
+    // ===== 搜索 =====
+    document.getElementById('search-input').addEventListener('input', (e) => {
+      const q = e.target.value.trim().toLowerCase();
+      document.querySelectorAll('.page').forEach(page => {
+        let visible = 0;
+        page.querySelectorAll('.card').forEach(card => {
+          const text = (card.dataset.search || '') + ' ' + card.textContent;
+          const hit = !q || text.toLowerCase().includes(q);
+          card.classList.toggle('hidden', !hit);
+          if (hit) visible++;
+        });
+        page.querySelectorAll('.group-label').forEach(gl => {
+          const next = gl.nextElementSibling;
+          gl.classList.toggle('hidden', q && next && next.classList.contains('hidden'));
+        });
+        if (q) page.classList.toggle('active', visible > 0);
+        if (!q) page.classList.toggle('active', page.dataset.page === document.querySelector('.nav-item.active')?.dataset.page);
+      });
+    });
+
+    // ===== 事件广播 =====
+    function emitSetting(key, value) {
+      // 通过全局事件广播给主窗口
+      if (window.__TAURI__?.event) {
+        window.__TAURI__.event.emit('settings-changed', { key, value });
+      }
+    }
+
+    // ===== 常规：开机自启 =====
+    const swAutostart = document.getElementById('sw-autostart');
+    const subAutostart = document.getElementById('sub-autostart');
+    async function loadAutostart() {
+      if (!invoke) return;
+      try {
+        swAutostart.checked = await invoke('get_autostart');
+      } catch (_) {}
+    }
+    swAutostart.addEventListener('change', async () => {
+      if (!invoke) return;
+      try {
+        const ok = await invoke('set_autostart', { enable: swAutostart.checked });
+        swAutostart.checked = !!ok;
+        subAutostart.textContent = ok ? '登录 Windows 后在后台启动 DeskAura' : '登录 Windows 后在后台启动 DeskAura';
+        showToast(ok ? '已开启开机自启动' : '已关闭开机自启动');
+      } catch (err) {
+        swAutostart.checked = !swAutostart.checked;
+        showToast('设置失败：' + err);
+      }
+    });
+    loadAutostart();
+
+    // ===== 常规：自动折叠工具条 =====
+    const swAutoPill = document.getElementById('sw-auto-pill');
+    swAutoPill.checked = localStorage.getItem('deskaura_auto_pill') === '1';
+    swAutoPill.addEventListener('change', () => {
+      localStorage.setItem('deskaura_auto_pill', swAutoPill.checked ? '1' : '0');
+      emitSetting('autoCollapsePill', swAutoPill.checked);
+      showToast(swAutoPill.checked ? '启动时将自动折叠工具条' : '启动时保持工具条展开');
+    });
+
+    // ===== 常规：新手引导 =====
+    document.getElementById('btn-guide').addEventListener('click', () => {
+      if (invoke) invoke('open_item', { path: 'https://github.com/SadLIU666/DeskAura#readme' }).catch(() => {});
+    });
+
+    // ===== 外观：玻璃主题 =====
+    const selGlass = document.getElementById('sel-glass');
+    selGlass.value = localStorage.getItem('deskaura_glass_preset') || 'liquid';
+    selGlass.addEventListener('change', () => {
+      localStorage.setItem('deskaura_glass_preset', selGlass.value);
+      emitSetting('glassPreset', selGlass.value);
+      showToast('主题已切换');
+    });
+
+    // ===== 窗口：快捷键状态 =====
+    const hotkeyStatus = document.getElementById('hotkey-status');
+    if (listen) {
+      listen('hotkeys-status', (ev) => {
+        const s = ev.payload || {};
+        const failed = [];
+        if (s.peek === false) failed.push('Alt+Space');
+        if (s.search === false) failed.push('Alt+F');
+        if (s.boxes === false) failed.push('Alt+H');
+        if (failed.length === 0) {
+          hotkeyStatus.innerHTML = '<span class="dot ok"></span>全部可用';
+        } else {
+          hotkeyStatus.innerHTML = '<span class="dot err"></span>' + failed.join(' / ') + ' 注册失败';
+          hotkeyStatus.className = 'c-sub err';
+        }
+      });
+    }
+
+    // ===== 窗口：整齐排列 =====
+    document.getElementById('btn-arrange').addEventListener('click', () => {
+      if (window.__TAURI__?.event) window.__TAURI__.event.emit('tray-action', 'arrange_boxes');
+      showToast('已触发整齐排列');
+    });
+
+    // ===== 窗口：隐藏原生桌面图标 =====
+    const swDeskIcons = document.getElementById('sw-desk-icons');
+    async function loadDeskIcons() {
+      if (!invoke) return;
+      try {
+        const hidden = await invoke('get_native_desktop_icons_hidden');
+        swDeskIcons.checked = !!hidden;
+      } catch (_) {
+        swDeskIcons.checked = localStorage.getItem('deskaura_hide_desk_icons') === '1';
+      }
+    }
+    swDeskIcons.addEventListener('change', async () => {
+      if (!invoke) return;
+      try {
+        const hidden = await invoke('toggle_native_desktop_icons', { hide: swDeskIcons.checked });
+        swDeskIcons.checked = !!hidden;
+        localStorage.setItem('deskaura_hide_desk_icons', hidden ? '1' : '0');
+        emitSetting('hideNativeDeskIcons', !!hidden);
+        showToast(hidden ? '已隐藏原生桌面图标' : '已恢复原生桌面图标');
+      } catch (err) {
+        swDeskIcons.checked = !swDeskIcons.checked;
+        showToast('操作失败：' + err);
+      }
+    });
+    loadDeskIcons();
+
+    // ===== 文件与整理 =====
+    const swAutoOrganize = document.getElementById('sw-auto-organize');
+    swAutoOrganize.checked = localStorage.getItem('deskaura_auto_organize') !== '0';
+    async function syncAutoOrganize() {
+      if (invoke) await invoke('set_auto_organize', { enable: swAutoOrganize.checked }).catch(() => {});
+    }
+    swAutoOrganize.addEventListener('change', async () => {
+      localStorage.setItem('deskaura_auto_organize', swAutoOrganize.checked ? '1' : '0');
+      await syncAutoOrganize();
+      showToast(swAutoOrganize.checked ? '已开启自动收纳' : '已关闭自动收纳');
+    });
+    syncAutoOrganize();
+
+    const subBundlePath = document.getElementById('sub-bundle-path');
+    async function loadBundlePath() {
+      if (!invoke) return;
+      try {
+        const p = await invoke('check_bundle_folder', { baseDir: '' });
+        subBundlePath.textContent = p || '默认桌面';
+        subBundlePath.title = p || '';
+      } catch (_) { subBundlePath.textContent = '默认桌面'; }
+    }
+    document.getElementById('btn-open-bundle').addEventListener('click', async () => {
+      if (!invoke) return;
+      try {
+        const p = await invoke('check_bundle_folder', { baseDir: '' });
+        if (p) await invoke('open_item', { path: p });
+      } catch (err) { showToast('打开失败：' + err); }
+    });
+    loadBundlePath();
+
+    // ===== 功能格子：清空剪贴板历史 =====
+    document.getElementById('btn-clear-clip').addEventListener('click', () => {
+      localStorage.setItem('deskaura_clip_history', '[]');
+      if (window.__TAURI__?.event) window.__TAURI__.event.emit('clip-history-cleared', true);
+      showToast('剪贴板历史已清空');
+    });
+
+    // ===== 数据与备份 =====
+    document.getElementById('btn-export').addEventListener('click', async () => {
+      if (!invoke) return;
+      try {
+        const payload = {
+          boxes: JSON.parse(localStorage.getItem('deskaura_boxes_v2') || '[]'),
+          manualMap: JSON.parse(localStorage.getItem('deskaura_manual_map') || '{}'),
+          hideNativeDeskIcons: localStorage.getItem('deskaura_hide_desk_icons') === '1',
+          autoCollapsePill: localStorage.getItem('deskaura_auto_pill') === '1',
+          glassPreset: localStorage.getItem('deskaura_glass_preset') || 'liquid',
+          clipboardHistory: JSON.parse(localStorage.getItem('deskaura_clip_history') || '[]'),
+          todoList: JSON.parse(localStorage.getItem('deskaura_todo_list') || '[]'),
+          noteData: JSON.parse(localStorage.getItem('deskaura_note_data') || '{}')
+        };
+        const p = await invoke('export_config_json', { jsonStr: JSON.stringify(payload, null, 2) });
+        showToast('已导出备份至：' + p);
+      } catch (err) { showToast('导出失败：' + err); }
+    });
+
+    document.getElementById('btn-import').addEventListener('click', async () => {
+      if (!invoke) return;
+      const raw = await invoke('import_config_json');
+      if (raw) {
+        try {
+          JSON.parse(raw);
+          if (window.__TAURI__?.event) window.__TAURI__.event.emit('config-imported', raw);
+          showToast('已恢复桌面布局与数据');
+        } catch (_) { showToast('配置文件格式无效'); }
+      }
+    });
+
+    document.getElementById('btn-clear-cache').addEventListener('click', async () => {
+      if (!invoke) return;
+      await invoke('clear_icon_cache').catch(() => {});
+      if (window.__TAURI__?.event) window.__TAURI__.event.emit('tray-action', 'refresh');
+      showToast('图标缓存已清理');
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      emitSetting('reset_layout', true);
+      showToast('已恢复默认布局');
+    });
+
+    // ===== 关于 =====
+    async function loadVersion() {
+      if (!invoke) return;
+      try {
+        const v = await invoke('get_app_version');
+        document.getElementById('sub-version').textContent = '版本 v' + v + ' · 高性能桌面整理与美化工具';
+      } catch (_) {}
+    }
+    document.getElementById('btn-github').addEventListener('click', () => {
+      if (invoke) invoke('open_item', { path: 'https://github.com/SadLIU666/DeskAura' }).catch(() => {});
+    });
+    document.getElementById('btn-update').addEventListener('click', () => {
+      if (invoke) invoke('open_item', { path: 'https://github.com/SadLIU666/DeskAura/releases/latest' }).catch(() => {});
+    });
+    loadVersion();
+
+    // 监听主窗口同步来的状态（例如主窗口里改了主题）
+    if (listen) {
+      listen('settings-changed', (ev) => {
+        const { key, value } = ev.payload || {};
+        if (key === 'glassPreset') { selGlass.value = value; localStorage.setItem('deskaura_glass_preset', value); }
+        if (key === 'autoCollapsePill') { swAutoPill.checked = !!value; localStorage.setItem('deskaura_auto_pill', value ? '1' : '0'); }
+        if (key === 'hideNativeDeskIcons') { swDeskIcons.checked = !!value; localStorage.setItem('deskaura_hide_desk_icons', value ? '1' : '0'); }
+      });
+    }
+  </script>
+</body>
+</html>

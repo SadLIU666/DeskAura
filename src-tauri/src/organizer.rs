@@ -1,22 +1,25 @@
 use crate::desktop::{
-    ensure_desktop_layer_zorder, native_desktop_icons_actually_visible,
-    set_native_desktop_icons_visible,
+    ensure_desktop_layer_zorder, ensure_window_matches_virtual_screen,
+    native_desktop_icons_actually_visible, set_native_desktop_icons_visible,
 };
 use serde_json::json;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use notify::Watcher;
+use std::sync::{mpsc, Arc};
 use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager};
 use windows::Win32::Foundation::HWND;
 
-const ACTIVE_SCAN_INTERVAL: Duration = Duration::from_millis(700);
-const IDLE_SCAN_INTERVAL: Duration = Duration::from_millis(1800);
 const QUIET_PERIOD: Duration = Duration::from_millis(2500);
 const MAX_RETRIES: u8 = 12;
+/// 无事件时的兜底全量扫描间隔（watcher 漏报时的保险丝）
+const SAFETY_SCAN_INTERVAL: Duration = Duration::from_secs(10);
+/// z 序校准 / 分辨率检测周期
+const CALIBRATION_INTERVAL: Duration = Duration::from_secs(3);
 
 pub fn desktop_scan_paths() -> Vec<PathBuf> {
     let mut paths = Vec::new();
@@ -116,26 +119,55 @@ struct PendingEntry {
     retries: u8,
 }
 
-pub fn spawn_auto_organizer(app: AppHandle, hidden: Arc<AtomicBool>, peeking: Arc<AtomicBool>) {
+pub fn spawn_auto_organizer(
+    app: AppHandle,
+    hidden: Arc<AtomicBool>,
+    peeking: Arc<AtomicBool>,
+    auto_enabled: Arc<AtomicBool>,
+) {
     thread::spawn(move || {
+        // 事件驱动：文件系统 watcher 直接唤醒本线程，空闲时零轮询
+        let (event_tx, event_rx) = mpsc::channel::<()>();
+        let watcher_result = notify::recommended_watcher(move |_res: Result<notify::Event, notify::Error>| {
+            // 任何文件系统事件（含错误路径变化）都唤醒扫描
+            let _ = event_tx.send(());
+        });
+        let mut watcher = match watcher_result {
+            Ok(w) => Some(w),
+            Err(_) => None,
+        };
+        if let Some(ref mut w) = watcher {
+            for dir in desktop_scan_paths() {
+                let _ = w.watch(&dir, notify::RecursiveMode::NonRecursive);
+            }
+        }
+
         let mut was_hidden = false;
         let mut known: HashSet<PathBuf> = HashSet::new();
         let mut pending: HashMap<PathBuf, PendingEntry> = HashMap::new();
         let mut last_calibration = Instant::now() - Duration::from_secs(5);
+        let mut last_scan = Instant::now() - Duration::from_secs(30);
+        let mut last_bounds = (0i32, 0i32, 0u32, 0u32);
 
         loop {
-            let sleep_dur = if pending.is_empty() {
-                IDLE_SCAN_INTERVAL
+            let timeout = if pending.is_empty() {
+                Duration::from_millis(1500)
             } else {
-                ACTIVE_SCAN_INTERVAL
+                Duration::from_millis(450)
             };
-            thread::sleep(sleep_dur);
+            let got_event = match event_rx.recv_timeout(timeout) {
+                Ok(()) => true,
+                Err(mpsc::RecvTimeoutError::Timeout) => false,
+                Err(mpsc::RecvTimeoutError::Disconnected) => false,
+            };
+            // 排空本轮积压事件，一次扫描即可
+            while event_rx.try_recv().is_ok() {}
 
-            let wants_hidden = hidden.load(Ordering::SeqCst);
-
-            if last_calibration.elapsed() >= Duration::from_secs(3) {
+            // 每 3 秒校准：z 序 + 原图标隐藏状态 + 分辨率/显示器变化
+            if last_calibration.elapsed() >= CALIBRATION_INTERVAL {
                 last_calibration = Instant::now();
                 if let Some(win) = app.get_webview_window("main") {
+                    ensure_window_matches_virtual_screen(&win, &mut last_bounds);
                     if let Ok(raw) = win.hwnd() {
                         ensure_desktop_layer_zorder(
                             HWND(raw.0),
@@ -144,15 +176,17 @@ pub fn spawn_auto_organizer(app: AppHandle, hidden: Arc<AtomicBool>, peeking: Ar
                     }
                 }
                 let actually_visible = native_desktop_icons_actually_visible();
-                if wants_hidden && actually_visible {
+                let wants_hidden_now = hidden.load(Ordering::SeqCst);
+                if wants_hidden_now && actually_visible {
                     set_native_desktop_icons_visible(false);
-                } else if !wants_hidden && !actually_visible {
+                } else if !wants_hidden_now && !actually_visible {
                     set_native_desktop_icons_visible(true);
                     let _ = app.emit("desktop-icons-state", false);
                 }
             }
 
-            if !wants_hidden {
+            let wants_hidden = hidden.load(Ordering::SeqCst);
+            if !auto_enabled.load(Ordering::SeqCst) || !wants_hidden {
                 if was_hidden {
                     known.clear();
                     pending.clear();
@@ -160,6 +194,14 @@ pub fn spawn_auto_organizer(app: AppHandle, hidden: Arc<AtomicBool>, peeking: Ar
                 }
                 continue;
             }
+
+            // 扫描触发条件：有事件 / 有待落定的条目 / 定期兜底
+            let should_scan =
+                got_event || !pending.is_empty() || last_scan.elapsed() >= SAFETY_SCAN_INTERVAL;
+            if !should_scan {
+                continue;
+            }
+            last_scan = Instant::now();
 
             let mut current: HashSet<PathBuf> = HashSet::new();
             for dir in desktop_scan_paths() {
