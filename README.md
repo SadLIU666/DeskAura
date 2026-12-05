@@ -4,9 +4,18 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.6.0_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.0/DeskAura_0.6.0_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.6.0_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.0/DeskAura_0.6.0_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.6.1_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.1/DeskAura_0.6.1_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.6.1_x64-en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.6.1/DeskAura_0.6.1_x64-en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.6.1 更新内容
+
+- **快捷键可自定义**：设置新增「快捷键」页，点击按钮后直接按组合键即可改键（`Esc` 取消、`Backspace` 禁用），支持 Ctrl / Alt / Shift / Win 组合与 F1~F12，配置存 `%APPDATA%\DeskAura\hotkeys.json`；被其他程序占用时会明确提示
+- **修复右键菜单重复**：桌面空白处右键恢复为 Windows 系统菜单，DeskAura 不再同时弹出自己的菜单
+- **修复盒子只有一列**：图标网格按盒子实际像素宽度计算列数，窄盒子至少两列，不再需要长距离滚动找文件
+- **修复拖拽后桌面点不动**：盒子右下角缩放、图标拖拽、框选结束后统一收尾，另加 4 秒看门狗兜底，杜绝「鼠标穿透状态卡死」
+- **修复盒子内第一击落空**：命中矩形更新后立即按当前光标位置重算穿透，鼠标不移动也能直接点中
+- **盒子尺寸可记忆**：拖动右下角缩放后尺寸写回配置，重启仍保持
 
 ## v0.6.0 更新内容
 
@@ -25,9 +34,9 @@
 - **液态玻璃质感**：三种预设（液态深灰 / 苹果高透折光 / 极简磨砂暗夜），鼠标跟随高光
 - 隐藏 / 恢复 Windows 原生桌面图标，退出时自动恢复；看门狗子进程可在强杀 / 崩溃后兜底恢复
 - 「新建文件 / 新建文件夹」按钮；隐藏原生图标时桌面新出现的文件自动归集到 `新建文件` 文件夹（等待写入完成再移动）
-- 桌面空白处右键菜单：新建、打开归类文件夹、显隐盒子、整理、刷新
-- 桌面层挂载、鼠标穿透与 `Alt + Space` 顶层呼出（Peek 模式）
-- `Alt + F` 全局搜索、`Alt + H` 显示 / 隐藏整理盒子
+- 桌面空白处右键使用 Windows 原生菜单；盒子内右键为 DeskAura 的项目操作（打开 / 移动 / 回收站等）
+- 桌面层挂载、鼠标穿透与顶层呼出（Peek 模式，默认 `Alt + Space`）
+- 全局搜索（默认 `Alt + F`）、显隐整理盒子（默认 `Alt + H`）——三者均可在「设置 → 快捷键」中自定义
 - 桌面与指定文件夹扫描、带上限与过期清理的图标缓存、文件移动 / 重命名 / 回收站 / 提权运行
 - 配置 JSON 导出 / 导入（含格子数据）、开机自启管理、托盘菜单
 
@@ -43,13 +52,14 @@ cargo tauri build    # 生成 NSIS / MSI 安装包
 
 | 文件 | 职责 |
 | :--- | :--- |
-| `main.rs` | 入口、状态初始化、托盘、全局热键、设置窗口管理 |
+| `main.rs` | 入口、状态初始化、托盘、设置窗口管理 |
 | `models.rs` | AppState 与数据结构 |
 | `commands.rs` | 全部 Tauri 命令 |
 | `desktop.rs` | 桌面层级、原生图标显隐、状态回读与看门狗 |
 | `icons.rs` | 原生图标提取与缓存读写 |
 | `organizer.rs` | 文件系统 watcher 驱动的自动归类后台线程 |
-| `mouse_hook.rs` | WH_MOUSE_LL 低级鼠标钩子（穿透与桌面空白右键检测） |
+| `mouse_hook.rs` | WH_MOUSE_LL 低级鼠标钩子（穿透判定） |
+| `hotkeys.rs` | 可自定义全局热键：配置持久化、线程内动态注册 / 注销 |
 | `clipboard_watch.rs` | 系统剪贴板监听（含隐私格式过滤） |
 
 ## 自动发布

@@ -1,23 +1,23 @@
 //! 事件驱动的鼠标穿透层：WH_MOUSE_LL 低级钩子替代 24ms GetCursorPos 轮询，
 //! 空闲时零 CPU 占用。钩子回调内只做纯计算（原子量 + try_lock），
-//! 所有 Tauri 调用（set_ignore_cursor_events / emit）统一由 worker 线程执行。
+//! 所有 Tauri 调用（set_ignore_cursor_events）统一由 worker 线程执行。
+//!
+//! 注意：空白桌面右键**不再由本程序接管**，直接放行给系统桌面，
+//! 避免出现「系统右键菜单 + DeskAura 右键菜单」两个菜单叠加。
 
-use crate::desktop::is_desktop_surface_point;
 use crate::models::HitRect;
-use serde_json::json;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, WebviewWindow};
+use tauri::WebviewWindow;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetMessageW, SetWindowsHookExW, UnhookWindowsHookEx, HHOOK, MSG,
-    MSLLHOOKSTRUCT, WH_MOUSE_LL, WM_MOUSEMOVE, WM_RBUTTONDOWN, WM_RBUTTONUP,
+    CallNextHookEx, GetCursorPos, GetMessageW, SetWindowsHookExW, UnhookWindowsHookEx, HHOOK, MSG,
+    MSLLHOOKSTRUCT, WH_MOUSE_LL, WM_MOUSEMOVE,
 };
 
 enum MouseMsg {
     Sync,
-    BlankMenu { rel_x: f64, rel_y: f64 },
 }
 
 struct MouseCtx {
@@ -31,7 +31,6 @@ static MOUSE_CTX: OnceLock<MouseCtx> = OnceLock::new();
 static DESIRED_IGNORE: AtomicBool = AtomicBool::new(true);
 /// worker 实际应用到窗口的状态
 static APPLIED_IGNORE: AtomicBool = AtomicBool::new(true);
-static RIGHT_DOWN: AtomicBool = AtomicBool::new(false);
 /// 窗口几何缓存（钩子内无锁读取，worker 定期刷新）
 static SCALE_BITS: AtomicU64 = AtomicU64::new(0);
 static POS_X: AtomicI32 = AtomicI32::new(0);
@@ -86,36 +85,12 @@ fn handle_move(ctx: &MouseCtx, pt: &POINT) {
     }
 }
 
-fn handle_right_down(ctx: &MouseCtx, pt: &POINT) {
-    if RIGHT_DOWN.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    if ctx.interacting.load(Ordering::SeqCst) {
-        return;
-    }
-    let scale = f64::from_bits(SCALE_BITS.load(Ordering::Relaxed)).max(0.01);
-    let rel_x = (pt.x - POS_X.load(Ordering::Relaxed)) as f64 / scale;
-    let rel_y = (pt.y - POS_Y.load(Ordering::Relaxed)) as f64 / scale;
-    if hit_test(ctx, rel_x, rel_y) != Some(false) {
-        return;
-    }
-    let own = HWND(OWN_HWND.load(Ordering::Relaxed) as *mut _);
-    if is_desktop_surface_point(*pt, own) {
-        let _ = ctx.tx.send(MouseMsg::BlankMenu { rel_x, rel_y });
-    }
-}
-
 unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 {
         if let Some(ctx) = MOUSE_CTX.get() {
             let ms = &*(lparam.0 as *const MSLLHOOKSTRUCT);
-            match wparam.0 as u32 {
-                WM_MOUSEMOVE => handle_move(ctx, &ms.pt),
-                WM_RBUTTONDOWN => handle_right_down(ctx, &ms.pt),
-                WM_RBUTTONUP => {
-                    RIGHT_DOWN.store(false, Ordering::SeqCst);
-                }
-                _ => {}
+            if wparam.0 as u32 == WM_MOUSEMOVE {
+                handle_move(ctx, &ms.pt);
             }
         }
     }
@@ -131,12 +106,25 @@ pub fn unhook_mouse_hook() {
     }
 }
 
+/// 命中矩形更新后（渲染 / 滚动 / 盒子移动完成）立即按当前光标位置重算穿透状态。
+/// 否则鼠标停在原地不动时不会再有 WM_MOUSEMOVE，窗口会保持旧的穿透判定，
+/// 表现就是「点盒子里的东西第一下没反应」。
+pub fn force_recheck() {
+    let Some(ctx) = MOUSE_CTX.get() else { return };
+    let mut pt = POINT::default();
+    if unsafe { GetCursorPos(&mut pt) }.is_err() {
+        return;
+    }
+    handle_move(ctx, &pt);
+}
+
 pub fn spawn_mouse_layer(
-    app: AppHandle,
+    app: tauri::AppHandle,
     win: WebviewWindow,
     rects: Arc<Mutex<Vec<HitRect>>>,
     interacting: Arc<AtomicBool>,
 ) {
+    let _ = app;
     let (tx, rx) = mpsc::channel::<MouseMsg>();
 
     let _ = MOUSE_CTX.set(MouseCtx { tx, rects, interacting });
@@ -144,16 +132,12 @@ pub fn spawn_mouse_layer(
 
     // worker：执行所有 Tauri 调用 + 定期刷新几何缓存（节流 1 秒）
     let wwin = win.clone();
-    let wapp = app.clone();
     std::thread::spawn(move || {
         if wwin.set_ignore_cursor_events(true).is_ok() {
             APPLIED_IGNORE.store(true, Ordering::SeqCst);
         }
         let mut last_geom_refresh = Instant::now();
-        while let Ok(msg) = rx.recv() {
-            if let MouseMsg::BlankMenu { rel_x, rel_y } = msg {
-                let _ = wapp.emit("blank-context-menu", json!({ "x": rel_x, "y": rel_y }));
-            }
+        while rx.recv().is_ok() {
             if last_geom_refresh.elapsed() >= Duration::from_secs(1) {
                 last_geom_refresh = Instant::now();
                 refresh_geometry(&wwin);

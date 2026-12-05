@@ -181,6 +181,8 @@ pub fn update_hit_rects(rects: Vec<HitRect>, state: State<AppState>) {
     if let Ok(mut guard) = state.rects.lock() {
         *guard = rects;
     }
+    // 矩形变了，立刻按当前光标位置重算一次穿透，避免「鼠标没动导致第一击落空」
+    crate::mouse_hook::force_recheck();
 }
 
 #[tauri::command]

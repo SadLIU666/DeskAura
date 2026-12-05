@@ -1619,10 +1619,11 @@
         }
         const list = sortBoxItems(rawList, box);
 
-        const iconSize = box.iconSize || 44;
+        const iconSize = Math.max(24, Number(box.iconSize) || 44);
         const density = box.density || 'normal';
-        const padAdd = density === 'compact' ? 20 : density === 'spacious' ? 40 : 30;
-        const gridGap = density === 'compact' ? '6px 4px' : density === 'spacious' ? '14px 10px' : '10px 6px';
+        const padAdd = density === 'compact' ? 8 : density === 'spacious' ? 24 : 14;
+        const gridGap = density === 'compact' ? '6px 4px' : density === 'spacious' ? '16px 10px' : '10px 6px';
+        const gapX = density === 'compact' ? 4 : density === 'spacious' ? 10 : 6;
         const colWidth = iconSize + padAdd;
         const badgeText = q ? `${list.length} / ${totalCount}` : `${totalCount}`;
         const sortLabels = { manual: '手动排序', name: '按名称', ext: '按类型', time: '按修改时间' };
@@ -1642,7 +1643,7 @@
               <button class="hdr-btn btn-diy" title="DIY 外观与规则">🎨</button>
             </div>
           </div>
-          <div class="fence-body" style="grid-template-columns: repeat(auto-fill, minmax(${colWidth}px, 1fr)); gap: ${gridGap};"></div>
+          <div class="fence-body" style="grid-template-columns: repeat(auto-fill, minmax(min(${colWidth}px, calc(50% - ${gapX}px)), 1fr)); gap: ${gridGap};"></div>
         `;
 
         const backBtn = el.querySelector('.portal-back-btn');
@@ -1655,6 +1656,18 @@
         }
 
         const body = el.querySelector('.fence-body');
+        // 按实际像素宽度算列数，不依赖 CSS auto-fill 的隐式行为，
+        // 保证盒子再窄也不会退化成单列（找东西不用长滚动）
+        const applyColumns = () => {
+          if (!el.isConnected && !body.clientWidth) return;
+          const avail = body.clientWidth - 24; // 左右 padding 各 12px
+          if (avail <= 0) return;
+          let cols = Math.floor((avail + gapX) / (colWidth + gapX));
+          cols = Math.max(1, Math.min(cols, 10));
+          if (avail >= 150) cols = Math.max(cols, 2);
+          body.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+        };
+        el.__applyColumns = applyColumns;
         body.addEventListener('scroll', () => {
           el.classList.toggle('scrolled', body.scrollTop > 4);
         }, { passive: true });
@@ -1831,11 +1844,31 @@
       });
 
       el.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
         const rect = el.getBoundingClientRect();
-        if (e.clientX >= rect.right - 18 && e.clientY >= rect.bottom - 18) {
-          el.classList.add('dragging');
-          if (invoke) invoke('set_interacting', { active: true });
-        }
+        if (e.clientX < rect.right - 18 || e.clientY < rect.bottom - 18) return;
+        // 角落上的图标卡片优先走自己的拖拽/双击
+        if (e.target.closest('.icon-card')) return;
+        el.classList.add('dragging');
+        if (invoke) invoke('set_interacting', { active: true });
+        // CSS resize 松开鼠标的位置可能在元素之外，必须 document 级收尾，
+        // 否则 interacting 永远为真 → 整个桌面被窗口挡住点不动
+        const endResize = () => {
+          document.removeEventListener('mouseup', endResize, true);
+          window.removeEventListener('blur', endResize);
+          if (el.isConnected) {
+            el.classList.remove('dragging');
+            if (!box.collapsed) {
+              const w = Math.round(el.offsetWidth);
+              const h = Math.round(el.offsetHeight);
+              if (w > 80 && h > 60) { box.w = w; box.h = h; saveState(); }
+            }
+            syncHitRects();
+          }
+          if (invoke) invoke('set_interacting', { active: false });
+        };
+        document.addEventListener('mouseup', endResize, true);
+        window.addEventListener('blur', endResize);
       });
       el.addEventListener('mouseup', () => {
         if (el.classList.contains('dragging')) {
@@ -1851,6 +1884,28 @@
       });
 
       stage.appendChild(el);
+      if (typeof el.__applyColumns === 'function') el.__applyColumns();
+
+      // CSS resize 手柄拖动不会触发我们的 mouseup，用 ResizeObserver 把尺寸写回 state
+      if (!box.collapsed && typeof ResizeObserver !== 'undefined') {
+        let rafId = 0;
+        const ro = new ResizeObserver(() => {
+          cancelAnimationFrame(rafId);
+          rafId = requestAnimationFrame(() => {
+            if (!el.isConnected) { ro.disconnect(); return; }
+            const w = Math.round(el.offsetWidth);
+            const h = Math.round(el.offsetHeight);
+            if (w < 80 || h < 60) return;
+            if (Math.abs(w - (box.w || 0)) > 1 || Math.abs(h - (box.h || 0)) > 1) {
+              box.w = w; box.h = h;
+              saveState();
+              syncHitRects();
+            }
+            if (typeof el.__applyColumns === 'function') el.__applyColumns();
+          });
+        });
+        ro.observe(el);
+      }
     });
 
     requestAnimationFrame(syncHitRects);
@@ -2626,18 +2681,34 @@
       }
       updateDeskIconsButtonUI();
     });
+    // 快捷键改了之后，搜索框提示与按钮 tooltip 跟着变
+    function applyHotkeyHints(cfg) {
+      if (!cfg) return;
+      const search = (cfg.search || '').trim();
+      const boxes = (cfg.boxes || '').trim();
+      const inp = document.getElementById('search-input');
+      if (inp) {
+        inp.placeholder = search
+          ? `搜索应用或文件 (${search} 随时呼出 / Enter 打开)...`
+          : '搜索应用或文件 (Enter 打开)...';
+      }
+      const bs = document.getElementById('btn-search');
+      if (bs) bs.title = search || '全局搜索';
+      const bt = document.getElementById('btn-toggle');
+      if (bt) bt.title = boxes || '显示 / 隐藏盒子';
+    }
+
     listen('peek-state', (ev) => setPeekUI(!!ev.payload));
     listen('global-search', () => { setPeekUI(true); stage.classList.remove('hidden-mode'); showSearch(true); });
-    listen('blank-context-menu', (ev) => {
-      showBlankContextMenu(ev.payload.x, ev.payload.y);
-    });
+    // 桌面空白处右键已放行给系统菜单，这里不再接管，避免两个菜单叠加
     listen('hotkeys-status', (ev) => {
       const s = ev.payload || {};
-      const failed = [];
-      if (s.peek === false) failed.push('Alt+Space');
-      if (s.search === false) failed.push('Alt+F');
-      if (s.boxes === false) failed.push('Alt+H');
-      if (failed.length) showToast('⚠ 快捷键注册失败：' + failed.join(' / ') + '，可能被其他软件占用');
+      const labels = { peek: '顶层呼出', search: '全局搜索', boxes: '显隐盒子' };
+      if (s.config) applyHotkeyHints(s.config);
+      const failed = Array.isArray(s.failed) ? s.failed : [];
+      if (failed.length) {
+        showToast('⚠ 快捷键注册失败：' + failed.map(a => labels[a] || a).join(' / ') + '，可在设置中换一个');
+      }
     });
     listen('settings-changed', (ev) => {
       const p = ev.payload || {};
@@ -2653,6 +2724,9 @@
           const chk = document.getElementById('chk-hide-desk-icons');
           if (chk) chk.checked = !!value;
         }
+      }
+      else if (key === 'hotkeys') {
+        applyHotkeyHints(value);
       }
       else if (key === 'reset_layout') {
         boxes = JSON.parse(JSON.stringify(DEFAULT_BOXES));
@@ -2680,6 +2754,15 @@
     if (e.target.closest && e.target.closest('.icon-card, .fence-header, #ctx-menu, #control-pill, #search-bar, #modal-overlay, .w-input, .note-area')) return;
     e.preventDefault();
   });
+
+  // ===== 交互状态看门狗：拖拽 / 缩放 / 框选如果漏掉收尾，4 秒内自动恢复穿透 =====
+  setInterval(() => {
+    if (!invoke || modalOpen) return;
+    const lasso = document.getElementById('lasso-box');
+    const busy = document.querySelector('.fence-box.dragging, .icon-card.dragging-source')
+      || (lasso && lasso.style.display === 'block');
+    if (!busy) invoke('set_interacting', { active: false }).catch(() => {});
+  }, 4000);
 
   applyGlassPreset(glassPreset);
   updateDeskIconsButtonUI();

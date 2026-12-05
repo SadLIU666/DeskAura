@@ -150,6 +150,7 @@ pub fn set_native_desktop_icons_visible(visible: bool) {
 }
 
 /// 校验光标坐标正下方是否为桌面背景层（排除浏览器、游戏、资源管理器等第三方窗口）
+#[allow(dead_code)]
 pub fn is_desktop_surface_point(pt: POINT, own_hwnd: HWND) -> bool {
     unsafe {
         let hit = WindowFromPoint(pt);
