@@ -3048,7 +3048,17 @@
         el.classList.toggle('collapsed', box.collapsed);
         if (box.collapsed) {
           el.style.height = '';
+          // 展开时若被碰撞引擎挪了位，收起时回到展开前的原位，布局不会越挪越乱；
+          // 展开期间被手动拖动过的话 preCollapse 已在拖拽结束时作废，就地收起
+          if (box.preCollapse && !box.edgeDock && (box.x !== box.preCollapse.x || box.y !== box.preCollapse.y)) {
+            box.x = box.preCollapse.x;
+            box.y = box.preCollapse.y;
+            el.style.transform = `translate3d(${box.x}px, ${box.y}px, 0)`;
+          }
+          box.preCollapse = null;
         } else {
+          // 记住展开前抓取条的位置，收起时回到这里
+          if (!box.edgeDock) box.preCollapse = { x: box.x, y: box.y };
           // 展开时检查是否会压到下方盒子，若重合则平滑推开到安全位置
           const h = box.h || 300;
           el.style.height = h + 'px';
@@ -3172,6 +3182,8 @@
 
           box.x = curX;
           box.y = curY;
+          // 展开状态下被手动拖动过：展开前的位置记忆作废，收起时就地收起
+          if (!box.collapsed) box.preCollapse = null;
 
           const prevDock = box.edgeDock || '';
           const vw = window.innerWidth, vh = window.innerHeight;
