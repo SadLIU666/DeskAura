@@ -1164,7 +1164,20 @@
   // 功能格子持久化数据
   let clipboardHistory = JSON.parse(localStorage.getItem('deskaura_clip_history') || '[]');
   let todoList = JSON.parse(localStorage.getItem('deskaura_todo_list') || '[{"id":1,"text":"体验 DeskAura 液态玻璃功能格子","done":false}]');
-  let noteData = JSON.parse(localStorage.getItem('deskaura_note_data') || '{"text":"","autoClip":false}');
+  // 随记数据：v1 单条 {text,autoClip}，v2 多条 {notes:[{id,text,ts}],activeId,autoClip}；读取与导入统一走归一化
+  const normalizeNoteData = (raw) => {
+    let d = null;
+    try { d = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (_) {}
+    if (!d || typeof d !== 'object') d = {};
+    if (Array.isArray(d.notes) && d.notes.length) {
+      const notes = d.notes.map(n => ({ id: n.id, text: String(n.text || ''), ts: n.ts || Date.now() }));
+      const activeId = notes.some(n => n.id === d.activeId) ? d.activeId : notes[0].id;
+      return { autoClip: !!d.autoClip, activeId, notes };
+    }
+    return { autoClip: !!d.autoClip, activeId: 1, notes: [{ id: 1, text: String(d.text || ''), ts: Date.now() }] };
+  };
+  let noteData = normalizeNoteData(localStorage.getItem('deskaura_note_data'));
+  const activeNote = () => noteData.notes.find(n => n.id === noteData.activeId) || noteData.notes[0];
   let weatherCache = JSON.parse(localStorage.getItem('deskaura_weather_cache') || 'null');
 
   // 天气家乡基准点。IP 定位只能到市级，宽带出口登记在广州/中山，命中以下任一条件视为在家（古镇镇）：
@@ -1297,21 +1310,39 @@
   }
 
   function saveState() {
-    localStorage.setItem('deskaura_boxes_v2', JSON.stringify(boxes));
-    localStorage.setItem('deskaura_manual_map', JSON.stringify(manualMap));
-    localStorage.setItem('deskaura_hide_desk_icons', hideNativeDeskIcons ? '1' : '0');
-    localStorage.setItem('deskaura_auto_pill', autoCollapsePill ? '1' : '0');
-    localStorage.setItem('deskaura_glass_preset', glassPreset);
-    localStorage.setItem('deskaura_layout_viewport', JSON.stringify(layoutViewport));
+    // 逐项容错：任何一项 localStorage 写入失败（如配额超限）都不能中断后面的保存和原子备份
+    const safeSet = (key, val) => { try { localStorage.setItem(key, val); } catch (_) {} };
+    safeSet('deskaura_boxes_v2', JSON.stringify(boxes));
+    safeSet('deskaura_manual_map', JSON.stringify(manualMap));
+    safeSet('deskaura_hide_desk_icons', hideNativeDeskIcons ? '1' : '0');
+    safeSet('deskaura_auto_pill', autoCollapsePill ? '1' : '0');
+    safeSet('deskaura_glass_preset', glassPreset);
+    safeSet('deskaura_layout_viewport', JSON.stringify(layoutViewport));
     saveTopologySnapshot();
     scheduleAtomicSave();
   }
 
   function saveWidgetData() {
-    localStorage.setItem('deskaura_clip_history', JSON.stringify(clipboardHistory));
-    localStorage.setItem('deskaura_todo_list', JSON.stringify(todoList));
-    localStorage.setItem('deskaura_note_data', JSON.stringify(noteData));
-    if (weatherCache) localStorage.setItem('deskaura_weather_cache', JSON.stringify(weatherCache));
+    // 剪贴板历史体量最大：配额超限时从未置顶记录的尾部逐段裁剪重试，实在不行才清空文本历史
+    let clipsSaved = false;
+    for (let attempt = 0; attempt < 6 && !clipsSaved; attempt++) {
+      try {
+        localStorage.setItem('deskaura_clip_history', JSON.stringify(clipboardHistory));
+        clipsSaved = true;
+      } catch (_) {
+        const pinned = clipboardHistory.filter(x => x.pinned);
+        const normal = clipboardHistory.filter(x => !x.pinned);
+        if (normal.length <= 10) break;
+        clipboardHistory = [...pinned, ...normal.slice(0, normal.length - 10)];
+      }
+    }
+    if (!clipsSaved) {
+      try { localStorage.setItem('deskaura_clip_history', '[]'); } catch (_) {}
+      clipboardHistory = [];
+    }
+    try { localStorage.setItem('deskaura_todo_list', JSON.stringify(todoList)); } catch (_) {}
+    try { localStorage.setItem('deskaura_note_data', JSON.stringify(noteData)); } catch (_) {}
+    if (weatherCache) { try { localStorage.setItem('deskaura_weather_cache', JSON.stringify(weatherCache)); } catch (_) {} }
     scheduleAtomicSave();
   }
 
@@ -2181,13 +2212,24 @@
           row.className = 'clip-item' + (entry.pinned ? ' pinned' : '');
           const left = document.createElement('div');
           left.style.cssText = 'flex:1;min-width:0;';
-          const txt = document.createElement('div');
-          txt.className = 'clip-text';
-          txt.textContent = entry.text;
+          if (entry.kind === 'image') {
+            const img = document.createElement('img');
+            img.alt = '剪贴板图片';
+            img.style.cssText = 'max-width:100%;max-height:110px;border-radius:6px;display:block;';
+            img.dataset.src = entry.path;
+            left.appendChild(img);
+          } else {
+            const txt = document.createElement('div');
+            txt.className = 'clip-text';
+            txt.textContent = entry.text;
+            left.appendChild(txt);
+          }
           const meta = document.createElement('div');
           meta.className = 'clip-meta';
-          meta.textContent = `${entry.pinned ? '📌 已置顶 · ' : ''}${entry.time || ''}`;
-          left.appendChild(txt);
+          const extra = entry.kind === 'image'
+            ? '🖼️ 图片'
+            : (entry.truncated ? `⚠ 已截断（仅保留前 ${(entry.text || '').length} 字）` : '');
+          meta.textContent = `${entry.pinned ? '📌 已置顶 · ' : ''}${extra ? extra + ' · ' : ''}${entry.time || ''}`;
           left.appendChild(meta);
 
           const ops = document.createElement('div');
@@ -2222,17 +2264,41 @@
           row.addEventListener('click', async () => {
             if (invoke) {
               try {
-                await invoke('write_clipboard_text', { text: entry.text });
-                showToast('已复制到剪贴板');
+                if (entry.kind === 'image') {
+                  await invoke('write_clipboard_image_file', { path: entry.path });
+                } else {
+                  await invoke('write_clipboard_text', { text: entry.text });
+                }
+                showToast('已放到剪贴板');
               } catch (err) {
                 showToast('复制失败：' + err);
               }
-            } else if (navigator.clipboard) {
+            } else if (entry.kind !== 'image' && navigator.clipboard) {
               await navigator.clipboard.writeText(entry.text);
               showToast('已复制到剪贴板');
             }
           });
           listWrap.appendChild(row);
+        });
+        loadClipThumbs();
+      };
+
+      // 图片条目缩略图：后端读缓存目录 PNG 转 data URL（带路径校验），避免引入 asset 协议
+      const clipThumbCache = new Map();
+      const loadClipThumbs = () => {
+        if (!invoke) return;
+        listWrap.querySelectorAll('img[data-src]').forEach(img => {
+          const path = img.dataset.src;
+          if (clipThumbCache.has(path)) { img.src = clipThumbCache.get(path); return; }
+          invoke('read_clip_image_base64', { path }).then(dataUrl => {
+            clipThumbCache.set(path, dataUrl);
+            img.src = dataUrl;
+          }).catch(() => {
+            const tip = document.createElement('span');
+            tip.textContent = '🖼️ 图片已被清理';
+            tip.style.cssText = 'font-size:11px;color:var(--text-sub);';
+            img.replaceWith(tip);
+          });
         });
       };
 
@@ -2345,11 +2411,45 @@
     }
 
     if (wtype === 'note') {
-      badgeEl.textContent = `${(noteData.text || '').length}字`;
+      const note = activeNote();
+      badgeEl.textContent = `${(note.text || '').length}字`;
+
+      // 笔签条：每条随记一个页签，末尾「＋」新建
+      const tabs = document.createElement('div');
+      tabs.style.cssText = 'display:flex;gap:4px;overflow-x:auto;flex:none;padding-bottom:2px;';
+      noteData.notes.forEach((n, idx) => {
+        const tab = document.createElement('button');
+        tab.className = 'w-btn subtle';
+        const isActive = n.id === noteData.activeId;
+        tab.style.cssText = `padding:2px 8px;font-size:11px;flex:none;${isActive ? 'background:rgba(255,255,255,0.22);' : ''}`;
+        tab.textContent = (n.text || '').split(/\r?\n/)[0].trim().slice(0, 8) || `随记 ${idx + 1}`;
+        tab.addEventListener('click', () => {
+          if (noteData.activeId === n.id) return;
+          noteData.activeId = n.id;
+          saveWidgetData();
+          renderDesktop(searchInput.value);
+        });
+        tabs.appendChild(tab);
+      });
+      const addTabBtn = document.createElement('button');
+      addTabBtn.className = 'w-btn subtle';
+      addTabBtn.style.cssText = 'padding:2px 8px;font-size:11px;flex:none;';
+      addTabBtn.title = '新建一条随记';
+      addTabBtn.textContent = '＋';
+      addTabBtn.addEventListener('click', () => {
+        const id = Date.now();
+        noteData.notes.push({ id, text: '', ts: Date.now() });
+        noteData.activeId = id;
+        saveWidgetData();
+        renderDesktop(searchInput.value);
+      });
+      tabs.appendChild(addTabBtn);
+      body.appendChild(tabs);
+
       const ta = document.createElement('textarea');
       ta.className = 'note-area';
       ta.placeholder = '随手记录灵感、链接或临时文本...';
-      ta.value = noteData.text || '';
+      ta.value = note.text || '';
       bindInputFocus(ta);
       body.appendChild(ta);
 
@@ -2361,7 +2461,7 @@
           <span>自动追加剪贴板</span>
         </label>
         <div style="display:flex;gap:5px;">
-          <button class="w-btn subtle" data-act="clear">清空</button>
+          <button class="w-btn subtle" data-act="del">🗑 删除本条</button>
           <button class="w-btn" data-act="export" title="保存到桌面「新建文件」文件夹">📄 转为文件</button>
         </div>
       `;
@@ -2372,11 +2472,17 @@
         syncClipboardBackendState();
         showToast(chk.checked ? '已开启随记自动追加剪贴板' : '已关闭随记自动追加剪贴板');
       });
-      foot.querySelector('[data-act="clear"]').addEventListener('click', () => {
-        ta.value = '';
-        noteData.text = '';
-        badgeEl.textContent = '0字';
+      foot.querySelector('[data-act="del"]').addEventListener('click', () => {
+        if (noteData.notes.length <= 1) {
+          noteData.notes[0].text = '';
+          badgeEl.textContent = '0字';
+          ta.value = '';
+        } else {
+          noteData.notes = noteData.notes.filter(n => n.id !== noteData.activeId);
+          noteData.activeId = noteData.notes[0].id;
+        }
         saveWidgetData();
+        renderDesktop(searchInput.value);
       });
       foot.querySelector('[data-act="export"]').addEventListener('click', async () => {
         const content = ta.value.trim();
@@ -2395,7 +2501,7 @@
         }
       });
       ta.addEventListener('input', () => {
-        noteData.text = ta.value;
+        note.text = ta.value;
         badgeEl.textContent = `${ta.value.length}字`;
         saveWidgetData();
       });
@@ -3764,7 +3870,7 @@
     if (parsed.glassPreset) applyGlassPreset(parsed.glassPreset);
     if (Array.isArray(parsed.clipboardHistory)) clipboardHistory = parsed.clipboardHistory;
     if (Array.isArray(parsed.todoList)) todoList = parsed.todoList;
-    if (parsed.noteData) noteData = parsed.noteData;
+    if (parsed.noteData) noteData = normalizeNoteData(parsed.noteData);
     portalNavStack = {};
     saveState();
     saveWidgetData();
@@ -4526,24 +4632,46 @@
   let lastNativeHidden = hideNativeDeskIcons;
   if (listen) {
     listen('clipboard-changed', (ev) => {
-      const text = typeof ev.payload === 'string' ? ev.payload : '';
-      if (!text) return;
-      const nowStr = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
-      const existingIdx = clipboardHistory.findIndex(x => x.text === text);
-      if (existingIdx >= 0) {
-        const [item] = clipboardHistory.splice(existingIdx, 1);
-        item.time = nowStr;
-        clipboardHistory.unshift(item);
-      } else {
-        clipboardHistory.unshift({ id: Date.now() + Math.random(), text, time: nowStr, pinned: false });
-        // 保留所有置顶项 + 最多 50 条普通记录
-        const pinned = clipboardHistory.filter(x => x.pinned);
-        const normal = clipboardHistory.filter(x => !x.pinned).slice(0, 50);
-        clipboardHistory = [...pinned, ...normal];
+      // 后端 v2 起发送 JSON 字符串（文本带截断标记、图片带缓存路径）；旧的纯文本负载仍兼容
+      let item = null;
+      const rawPayload = ev.payload;
+      if (typeof rawPayload === 'string') {
+        if (rawPayload.startsWith('{')) {
+          try { item = JSON.parse(rawPayload); } catch (_) {}
+        }
+        if (!item) item = { kind: 'text', text: rawPayload, truncated: false };
+      } else if (rawPayload && typeof rawPayload === 'object') {
+        item = rawPayload;
       }
+      if (!item) return;
+      const nowStr = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+      if (item.kind === 'image') {
+        if (!item.path || clipboardHistory.some(x => x.kind === 'image' && x.path === item.path)) return;
+        clipboardHistory.unshift({ id: Date.now() + Math.random(), kind: 'image', path: item.path, time: nowStr, pinned: false });
+      } else {
+        const text = String(item.text || '');
+        if (!text.trim()) return;
+        const existingIdx = clipboardHistory.findIndex(x => x.text === text);
+        if (existingIdx >= 0) {
+          const [existing] = clipboardHistory.splice(existingIdx, 1);
+          existing.time = nowStr;
+          if (existing.kind !== 'image') existing.truncated = !!item.truncated;
+          clipboardHistory.unshift(existing);
+        } else {
+          clipboardHistory.unshift({ id: Date.now() + Math.random(), kind: 'text', text, time: nowStr, pinned: false, truncated: !!item.truncated });
+        }
+      }
+      // 保留所有置顶项 + 最多 50 条普通记录
+      const pinned = clipboardHistory.filter(x => x.pinned);
+      const normal = clipboardHistory.filter(x => !x.pinned).slice(0, 50);
+      clipboardHistory = [...pinned, ...normal];
 
-      if (noteData.autoClip) {
-        noteData.text = noteData.text ? `${noteData.text}\n${text}` : text;
+      if (item.kind === 'text' && noteData.autoClip) {
+        const clipText = String(item.text || '');
+        if (clipText.trim()) {
+          const note = activeNote();
+          note.text = note.text ? `${note.text}\n${clipText}` : clipText;
+        }
       }
 
       saveWidgetData();
@@ -4798,6 +4926,22 @@
     refreshWallpaperTint(false);
   }
   if (hideNativeDeskIcons && invoke) invoke('toggle_native_desktop_icons', { hide: true });
+  // 静默检查更新：每 24 小时一次，启动 8 分钟后进行（避开启动瞬间），发现新版只提示不自动安装
+  setTimeout(async () => {
+    if (!invoke) return;
+    try {
+      const last = Number(localStorage.getItem('deskaura_update_check') || 0);
+      if (Date.now() - last < 24 * 3600 * 1000) return;
+      const info = await invoke('check_update');
+      localStorage.setItem('deskaura_update_check', String(Date.now()));
+      if (info && info.available && info.new_version) {
+        showToast(`发现新版本 v${info.new_version}（当前 v${info.current_version}），可到设置里更新`, {
+          label: '打开设置',
+          run: () => invoke('open_settings_window').catch(() => {})
+        });
+      }
+    } catch (_) {}
+  }, 8 * 60 * 1000);
   bootHydrateFromAtomicIfEmpty().then(() => {
     init();
     emitWidgetState();

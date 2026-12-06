@@ -361,6 +361,8 @@ fn main() {
             commands::check_bundle_folder,
             commands::set_clipboard_watch,
             commands::write_clipboard_text,
+            clipboard_watch::write_clipboard_image_file,
+            commands::read_clip_image_base64,
             commands::save_note_to_bundle,
             commands::open_settings_window,
             commands::set_auto_organize,

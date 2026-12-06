@@ -40,7 +40,7 @@
     ],
     "security": {
       "dangerousDisableAssetCspModification": ["style-src"],
-      "csp": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost https://ipwho.is http://ip-api.com https://api.open-meteo.com https://geocoding-api.open-meteo.com; frame-src 'none'; object-src 'none'"
+      "csp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost https://ipwho.is http://ip-api.com https://api.open-meteo.com https://geocoding-api.open-meteo.com; frame-src 'none'; object-src 'none'"
     }
   },
   "plugins": {

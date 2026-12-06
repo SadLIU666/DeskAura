@@ -1,4 +1,5 @@
 use crate::clipboard_watch::{set_clipboard_watch_enabled, write_clipboard_unicode_text};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use crate::desktop::{native_desktop_icons_actually_visible, persist_icons_hidden_flag, set_native_desktop_icons_visible, set_window_peek_mode, show_native_desktop_context_menu};
 use crate::icons::{extract_native_icon, extract_wallpaper_tint, save_disk_cache_async};
 use crate::models::{AppState, DesktopItem, HitRect, IconCacheEntry, WallpaperTint};
@@ -782,6 +783,25 @@ pub fn save_note_to_bundle(title: String, content: String) -> Result<String, Str
 #[tauri::command]
 pub fn get_wallpaper_tint() -> Option<WallpaperTint> {
     extract_wallpaper_tint()
+}
+
+/// 读取剪贴板图片缓存目录内的 PNG 并返回 data URL（前端缩略图展示用）。
+/// 路径校验：只允许 clip_images 目录，防止被当作任意文件读取。
+#[tauri::command]
+pub fn read_clip_image_base64(path: String) -> Result<String, String> {
+    let base = dirs::config_dir()
+        .ok_or("无法获取配置目录")?
+        .join("DeskAura")
+        .join("clip_images");
+    let canonical = PathBuf::from(&path)
+        .canonicalize()
+        .map_err(|_| "图片不存在或已被清理".to_string())?;
+    let base_canonical = base.canonicalize().map_err(|e| e.to_string())?;
+    if !canonical.starts_with(&base_canonical) {
+        return Err("路径不在剪贴板图片缓存目录内".into());
+    }
+    let bytes = fs::read(&canonical).map_err(|e| e.to_string())?;
+    Ok(format!("data:image/png;base64,{}", STANDARD.encode(bytes)))
 }
 
 fn app_state_file_path() -> PathBuf {
