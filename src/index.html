@@ -718,6 +718,15 @@
     transition: opacity 0.24s ease 0.06s;
   }
 
+  /* 液态动效：原地收起时标题条「吸水」脉冲，像水滴被吸回胶囊（liquid-flow 开启时生效） */
+  body.liquid-flow .fence-box.absorb-pulse .fence-header { animation: hdr-absorb 0.38s var(--spring); }
+  @keyframes hdr-absorb {
+    0% { transform: scale(1, 1); }
+    42% { transform: scale(1.07, 0.88); }
+    72% { transform: scale(0.97, 1.04); }
+    100% { transform: scale(1, 1); }
+  }
+
   .fence-box.docked-left.dock-hidden,
   .fence-box.docked-right.dock-hidden { opacity: 0.82; border-radius: 20px !important; }
   .fence-box.docked-left.dock-hidden::before { background: linear-gradient(90deg, transparent 70%, rgba(56, 189, 248, 0.55) 100%); }
@@ -3044,6 +3053,23 @@
       header.addEventListener('dblclick', (e) => {
         if (e.target.closest('.hdr-btn, .portal-back-btn')) return;
         e.stopPropagation();
+        const liquid = document.body.classList.contains('liquid-flow');
+        // 液滴动效统一入口：WAAPI 接管 transform（位置全靠内联 transform，不能用类关键帧），
+        // 动画期间临时关掉 CSS 的 transform 过渡，避免动画结束时被未播完的过渡拉出回跳
+        const playLiquid = (frames, dur) => {
+          if (!liquid) return;
+          if (el._liquidAnim) el._liquidAnim.cancel();
+          const prevTransition = el.style.transition;
+          el.style.transition = 'opacity 0.26s var(--fluid), box-shadow 0.28s var(--fluid), border-color 0.22s var(--fluid), border-radius 0.36s var(--spring), height 0.36s var(--spring), width 0.34s var(--spring-soft), scale 0.26s var(--spring)';
+          const anim = el.animate(frames, { duration: dur, easing: 'cubic-bezier(0.22,1,0.36,1)' });
+          el._liquidAnim = anim;
+          const done = () => {
+            el.style.transition = prevTransition;
+            if (el._liquidAnim === anim) el._liquidAnim = null;
+          };
+          anim.addEventListener('finish', done, { once: true });
+          anim.addEventListener('cancel', done, { once: true });
+        };
         box.collapsed = !box.collapsed;
         el.classList.toggle('collapsed', box.collapsed);
         if (box.collapsed) {
@@ -3051,9 +3077,33 @@
           // 展开时若被碰撞引擎挪了位，收起时回到展开前的原位，布局不会越挪越乱；
           // 展开期间被手动拖动过的话 preCollapse 已在拖拽结束时作废，就地收起
           if (box.preCollapse && !box.edgeDock && (box.x !== box.preCollapse.x || box.y !== box.preCollapse.y)) {
+            const sx = box.x, sy = box.y;
             box.x = box.preCollapse.x;
             box.y = box.preCollapse.y;
             el.style.transform = `translate3d(${box.x}px, ${box.y}px, 0)`;
+            // 液滴归位：飞回原位途中沿主运动方向拉伸，落点前轻微过冲再收回
+            const dx = box.x - sx, dy = box.y - sy;
+            const dist = Math.hypot(dx, dy);
+            if (liquid && dist > 2) {
+              const horiz = Math.abs(dx) > Math.abs(dy);
+              playLiquid([
+                { transform: `translate3d(${sx}px, ${sy}px, 0) scale(1, 1)` },
+                { transform: `translate3d(${(sx + box.x) / 2}px, ${(sy + box.y) / 2}px, 0) scale(${horiz ? '1.08, 0.94' : '0.94, 1.08'})`, offset: 0.55 },
+                { transform: `translate3d(${box.x + dx * 0.06}px, ${box.y + dy * 0.06}px, 0) scale(${horiz ? '0.97, 1.03' : '1.03, 0.97'})`, offset: 0.85 },
+                { transform: `translate3d(${box.x}px, ${box.y}px, 0) scale(1, 1)` }
+              ], Math.min(460, 180 + dist * 0.9));
+            }
+          } else if (liquid) {
+            // 原地收起：标题条做一次「吸水」脉冲
+            el.classList.remove('absorb-pulse');
+            void el.offsetWidth;
+            el.classList.add('absorb-pulse');
+            if (!el._absorbEnd) {
+              el._absorbEnd = (ev) => {
+                if (ev.animationName === 'hdr-absorb' && !ev.pseudoElement) el.classList.remove('absorb-pulse');
+              };
+              el.addEventListener('animationend', el._absorbEnd);
+            }
           }
           box.preCollapse = null;
         } else {
@@ -3062,6 +3112,7 @@
           // 展开时检查是否会压到下方盒子，若重合则平滑推开到安全位置
           const h = box.h || 300;
           el.style.height = h + 'px';
+          const oldX = box.x, oldY = box.y;
           if (boxCollisionEnabled && !box.edgeDock) {
             const resolved = resolveBoxCollision(box.id, box.x, box.y, box.w || 340, h, box.x, box.y);
             if (resolved.x !== box.x || resolved.y !== box.y) {
@@ -3069,6 +3120,14 @@
               box.y = resolved.y;
               el.style.transform = `translate3d(${box.x}px, ${box.y}px, 0)`;
             }
+          }
+          // 液滴展开：从胶囊先压扁再果冻式弹开；若被碰撞推开，滑移与弹跳一次完成
+          if (liquid) {
+            playLiquid([
+              { transform: `translate3d(${oldX}px, ${oldY}px, 0) scale(0.94, 0.9)` },
+              { transform: `translate3d(${box.x}px, ${box.y}px, 0) scale(1.05, 1.02)`, offset: 0.6 },
+              { transform: `translate3d(${box.x}px, ${box.y}px, 0) scale(1, 1)` }
+            ], 420);
           }
         }
         saveState();
