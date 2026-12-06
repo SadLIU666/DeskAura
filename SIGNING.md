@@ -58,4 +58,8 @@ signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 `
 ## 重要提醒
 
 - `.tauri/deskaura.key`（私钥）**已加入 .gitignore，切勿提交或外泄**；一旦丢失，已发布版本将无法接收后续更新。
-- 如需在 CI 中构建带签名的更新包，请把私钥内容存入 `TAURI_SIGNING_PRIVATE_KEY` Secret。
+- CI 自动发布**已配置好**：仓库 Secrets 已存入 `TAURI_SIGNING_PRIVATE_KEY`（私钥内容）与
+  `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`（空密码），`.github/workflows/release.yml` 已接入。
+  推送 `v*` 标签即可自动构建带签名的安装包并发布 Release。
+- 私钥在 `C:\Users\Administrator\.tauri\deskaura.key` 另有一份本地备份；请再自行复制一份到
+  离线介质（U 盘 / 云盘），两处都丢失则已发布版本将永远无法接收更新。

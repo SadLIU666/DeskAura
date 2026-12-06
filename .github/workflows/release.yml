@@ -4,7 +4,6 @@ on:
   push:
     tags:
       - 'v*'
-  workflow_dispatch:
 
 permissions:
   contents: write
@@ -28,15 +27,16 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: 'DeskAura ${{ github.ref_name }}'
           releaseBody: |
             Windows 桌面整理与交互增强工具。
 
-            直接下载：
-            - NSIS 安装包：DeskAura_${{ github.ref_name }}_x64-setup.exe
-            - MSI 安装包：DeskAura_${{ github.ref_name }}_x64_en-US.msi
+            安装包见下方 Assets（NSIS setup.exe / MSI），并附自动更新签名文件（.sig）与 latest.json。
+            已安装旧版本的用户会在应用内收到自动更新推送。
 
             完整说明见仓库 README。
           releaseDraft: false
