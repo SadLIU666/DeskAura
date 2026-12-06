@@ -201,7 +201,7 @@
   .clip-item.pinned { border-color: rgba(56, 189, 248, 0.45); background: rgba(56, 189, 248, 0.1); }
   .clip-item.copied { border-color: rgba(74, 222, 128, 0.65); background: rgba(74, 222, 128, 0.16); }
   .clip-img { max-width: 100%; max-height: 110px; border-radius: 6px; display: block; }
-  .clip-text { font-size: 12px; line-height: 1.4; color: var(--text-main); word-break: break-all; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; flex: 1; }
+  .clip-text { font-size: 12px; line-height: 1.4; color: var(--text-main); word-break: break-all; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; flex: 1; user-select: text; cursor: text; }
   .clip-meta { font-size: 10px; color: var(--text-sub); margin-top: 3px; }
   .clip-ops { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; }
   .clip-op-btn { background: transparent; border: none; color: var(--text-sub); font-size: 12px; cursor: pointer; padding: 2px 4px; border-radius: 6px; }
@@ -2215,7 +2215,7 @@
         if (shown.length === 0) {
           const empty = document.createElement('div');
           empty.style.cssText = 'text-align:center;color:var(--text-sub);font-size:12px;padding:24px 8px;';
-          empty.textContent = q ? '没有匹配的剪贴板记录' : '复制任意文本后将自动记录在此';
+          empty.textContent = q ? '没有匹配的剪贴板记录' : '复制任意文本后将自动记录在此，点击条目即可再复制';
           listWrap.appendChild(empty);
           return;
         }
@@ -2247,6 +2247,31 @@
 
           const ops = document.createElement('div');
           ops.className = 'clip-ops';
+
+          // 写回系统剪贴板并给行内绿色反馈；text 为 null 表示图片条目（走 path 重建 DIB）
+          const writeBack = async (text, path, okMsg) => {
+            if (!invoke) {
+              if (text !== null && navigator.clipboard) {
+                await navigator.clipboard.writeText(text);
+                showToast(okMsg);
+              }
+              return;
+            }
+            try {
+              if (text === null) {
+                await invoke('write_clipboard_image_file', { path });
+              } else {
+                await invoke('write_clipboard_text', { text });
+              }
+              showToast(okMsg);
+              // 行内即时反馈：短暂绿色高亮，比只靠右下角 toast 更直接
+              row.classList.add('copied');
+              setTimeout(() => row.classList.remove('copied'), 700);
+            } catch (err) {
+              showToast('复制失败：' + err);
+            }
+          };
+
           const pinBtn = document.createElement('button');
           pinBtn.className = 'clip-op-btn';
           pinBtn.title = entry.pinned ? '取消置顶' : '置顶固定';
@@ -2269,30 +2294,32 @@
             renderClipItems(filterInp.value);
           });
 
+          const copyBtn = document.createElement('button');
+          copyBtn.className = 'clip-op-btn';
+          copyBtn.title = '复制到系统剪贴板';
+          copyBtn.textContent = '⧉';
+          copyBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (entry.kind === 'image') writeBack(null, entry.path, '已放到剪贴板');
+            else writeBack(entry.text, null, '已放到剪贴板');
+          });
+
           ops.appendChild(pinBtn);
+          ops.appendChild(copyBtn);
           ops.appendChild(delBtn);
           row.appendChild(left);
           row.appendChild(ops);
 
-          row.addEventListener('click', async () => {
-            if (invoke) {
-              try {
-                if (entry.kind === 'image') {
-                  await invoke('write_clipboard_image_file', { path: entry.path });
-                } else {
-                  await invoke('write_clipboard_text', { text: entry.text });
-                }
-                showToast('已放到剪贴板');
-                // 行内即时反馈：短暂绿色高亮，比只靠右下角 toast 更直接
-                row.classList.add('copied');
-                setTimeout(() => row.classList.remove('copied'), 700);
-              } catch (err) {
-                showToast('复制失败：' + err);
-              }
-            } else if (entry.kind !== 'image' && navigator.clipboard) {
-              await navigator.clipboard.writeText(entry.text);
-              showToast('已复制到剪贴板');
+          row.addEventListener('click', () => {
+            // 拖选了片段时只复制选中内容，不把整条记录覆盖上去
+            const selection = window.getSelection();
+            const selText = selection ? String(selection) : '';
+            if (entry.kind === 'text' && selText.trim() && selection.anchorNode && left.contains(selection.anchorNode)) {
+              writeBack(selText, null, '已复制选中的内容');
+              return;
             }
+            if (entry.kind === 'image') writeBack(null, entry.path, '已放到剪贴板');
+            else writeBack(entry.text, null, '已放到剪贴板');
           });
           listWrap.appendChild(row);
         });
