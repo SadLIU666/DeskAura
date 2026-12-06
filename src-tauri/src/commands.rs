@@ -55,6 +55,17 @@ pub fn set_peek_mode(window: tauri::WebviewWindow, peek: bool, state: State<AppS
     }
 }
 
+/// 弹窗（新建/修改/重命名/DIY 面板）打开期间把主窗口临时置顶。
+/// 主窗口平时贴在桌面层（HWND_BOTTOM），弹窗画在它里面会被任何前台应用窗口盖住。
+/// 复用 peek 的窗口样式切换，但不碰 peek 状态机（is_peeking 原子量与命中区），
+/// 关闭弹窗时由前端传 enable=false 还原贴底。
+#[tauri::command]
+pub fn set_modal_foreground(window: tauri::WebviewWindow, enable: bool) {
+    if let Ok(raw_hwnd) = window.hwnd() {
+        set_window_peek_mode(HWND(raw_hwnd.0), enable);
+    }
+}
+
 /// 顶层呼出（Peek）模式下窗口盖在桌面上、鼠标不穿透，空白处的右键必须
 /// 由我们显式转交给 Explorer 的桌面视图，用户才能看到系统自带右键菜单。
 /// 坐标直接用光标物理坐标，避免多显示器 / DPI 缩放换算出错。

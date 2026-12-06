@@ -3320,9 +3320,17 @@
   // 打开 DIY 时对盒子做完整快照：预览会直接改盒子数据，取消要能一键还原
   let diyBackup = null;
 
+  // 打开弹窗前是否已在顶层呼出（peek）状态：是的话弹窗关闭时不能把窗口压回桌面层
+  let modalPeekRestore = false;
   function showModalPanel(panel) {
     modalOpen = true;
-    if (invoke) invoke('set_interacting', { active: true });
+    modalPeekRestore = isPeeking;
+    if (invoke) {
+      invoke('set_interacting', { active: true });
+      // 主窗口平时贴在桌面层，弹窗画在它里面会被任何前台软件窗口盖住：
+      // 弹窗期间整窗临时置顶，关闭时还原（peek 模式下本来就置顶，无需动作）
+      if (!isPeeking && !window.__DESKAURA_PREVIEW__) invoke('set_modal_foreground', { enable: true }).catch(() => {});
+    }
     diyModal.style.display = panel === 'diy' ? 'flex' : 'none';
     sysModal.style.display = panel === 'sys' ? 'flex' : 'none';
     renameModal.style.display = panel === 'rename' ? 'flex' : 'none';
@@ -3345,7 +3353,12 @@
     modalOpen = false;
     overlay.classList.remove('open', 'preview-mode', 'pv-left');
     document.querySelectorAll('.fence-box.diy-editing').forEach(n => n.classList.remove('diy-editing'));
-    if (invoke) invoke('set_interacting', { active: false });
+    if (invoke) {
+      invoke('set_interacting', { active: false });
+      // 弹窗期间窗口是临时置顶的，关闭时还原贴底（打开前已在 peek 模式则不动）
+      if (!modalPeekRestore) invoke('set_modal_foreground', { enable: false }).catch(() => {});
+    }
+    modalPeekRestore = false;
     syncHitRects();
   }
 

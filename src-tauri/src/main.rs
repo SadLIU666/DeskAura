@@ -346,6 +346,7 @@ fn main() {
             commands::toggle_native_desktop_icons,
             commands::get_native_desktop_icons_hidden,
             commands::set_peek_mode,
+            commands::set_modal_foreground,
             commands::get_autostart,
             commands::set_autostart,
             commands::watch_directories,
