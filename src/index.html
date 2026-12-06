@@ -199,6 +199,8 @@
   }
   .clip-item:hover { background: rgba(255, 255, 255, 0.13); border-color: rgba(255, 255, 255, 0.22); transform: translateY(-1px); }
   .clip-item.pinned { border-color: rgba(56, 189, 248, 0.45); background: rgba(56, 189, 248, 0.1); }
+  .clip-item.copied { border-color: rgba(74, 222, 128, 0.65); background: rgba(74, 222, 128, 0.16); }
+  .clip-img { max-width: 100%; max-height: 110px; border-radius: 6px; display: block; }
   .clip-text { font-size: 12px; line-height: 1.4; color: var(--text-main); word-break: break-all; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; flex: 1; }
   .clip-meta { font-size: 10px; color: var(--text-sub); margin-top: 3px; }
   .clip-ops { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; }
@@ -744,12 +746,14 @@
 
   /* 隐私遮罩模式（共享屏幕 / 录屏防泄露，悬停单条自动清晰） */
   body.privacy-mode .clip-text,
+  body.privacy-mode .clip-img,
   body.privacy-mode .todo-label,
   body.privacy-mode .note-area {
     filter: blur(7px);
     transition: filter 0.2s var(--fluid);
   }
   body.privacy-mode .clip-item:hover .clip-text,
+  body.privacy-mode .clip-item:hover .clip-img,
   body.privacy-mode .todo-item:hover .todo-label,
   body.privacy-mode .note-area:hover,
   body.privacy-mode .note-area:focus {
@@ -2214,8 +2218,8 @@
           left.style.cssText = 'flex:1;min-width:0;';
           if (entry.kind === 'image') {
             const img = document.createElement('img');
+            img.className = 'clip-img';
             img.alt = '剪贴板图片';
-            img.style.cssText = 'max-width:100%;max-height:110px;border-radius:6px;display:block;';
             img.dataset.src = entry.path;
             left.appendChild(img);
           } else {
@@ -2270,6 +2274,9 @@
                   await invoke('write_clipboard_text', { text: entry.text });
                 }
                 showToast('已放到剪贴板');
+                // 行内即时反馈：短暂绿色高亮，比只靠右下角 toast 更直接
+                row.classList.add('copied');
+                setTimeout(() => row.classList.remove('copied'), 700);
               } catch (err) {
                 showToast('复制失败：' + err);
               }
@@ -2304,10 +2311,20 @@
 
       filterInp.addEventListener('input', () => renderClipItems(filterInp.value));
       clearBtn.addEventListener('click', () => {
+        const removed = clipboardHistory.filter(x => !x.pinned);
+        if (!removed.length) { showToast('没有未置顶的记录可清空'); return; }
         clipboardHistory = clipboardHistory.filter(x => x.pinned);
         saveWidgetData();
         renderClipItems(filterInp.value);
-        showToast('已清空未置顶的剪贴板记录');
+        // 删除后给 5 秒反悔窗口，替代打断式确认框
+        showToast(`已清空 ${removed.length} 条未置顶记录`, {
+          label: '撤销',
+          run: () => {
+            clipboardHistory = [...removed, ...clipboardHistory];
+            saveWidgetData();
+            renderClipItems(filterInp.value);
+          }
+        });
       });
       renderClipItems();
       return;
@@ -2474,15 +2491,38 @@
       });
       foot.querySelector('[data-act="del"]').addEventListener('click', () => {
         if (noteData.notes.length <= 1) {
+          // 只剩一条时等价于清空正文，同样给撤销机会
+          const prevText = noteData.notes[0].text || '';
+          if (!prevText) return;
           noteData.notes[0].text = '';
           badgeEl.textContent = '0字';
           ta.value = '';
-        } else {
-          noteData.notes = noteData.notes.filter(n => n.id !== noteData.activeId);
-          noteData.activeId = noteData.notes[0].id;
+          saveWidgetData();
+          showToast('已清空当前随记', {
+            label: '撤销',
+            run: () => {
+              activeNote().text = prevText;
+              saveWidgetData();
+              renderDesktop(searchInput.value);
+            }
+          });
+          return;
         }
+        const removedNote = activeNote();
+        const removedTitle = (removedNote.text || '').split(/\r?\n/)[0].trim().slice(0, 8) || '随记';
+        noteData.notes = noteData.notes.filter(n => n.id !== noteData.activeId);
+        noteData.activeId = noteData.notes[0].id;
         saveWidgetData();
         renderDesktop(searchInput.value);
+        showToast(`已删除「${removedTitle}」`, {
+          label: '撤销',
+          run: () => {
+            noteData.notes.push(removedNote);
+            noteData.activeId = removedNote.id;
+            saveWidgetData();
+            renderDesktop(searchInput.value);
+          }
+        });
       });
       foot.querySelector('[data-act="export"]').addEventListener('click', async () => {
         const content = ta.value.trim();
@@ -2549,7 +2589,9 @@
       body.insertBefore(pickerWrap, wrap);
       badgeEl.addEventListener('click', (e) => {
         e.stopPropagation();
-        pickerWrap.style.display = pickerWrap.style.display === 'none' ? 'flex' : 'none';
+        const willShow = pickerWrap.style.display === 'none';
+        pickerWrap.style.display = willShow ? 'flex' : 'none';
+        if (willShow) refreshCityActive();
       });
       const searchRow = document.createElement('div');
       searchRow.className = 'w-input-row';
@@ -2603,25 +2645,57 @@
       };
       searchRow.querySelector('button').addEventListener('click', doSearch);
       searchInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') doSearch(); });
+      const quickWrap = document.createElement('div');
+      quickWrap.style.cssText = 'display:flex;flex-direction:column;gap:5px;';
+      const quickLabel = (text) => {
+        const l = document.createElement('div');
+        l.style.cssText = 'font-size:10px;color:var(--text-sub);opacity:.85;';
+        l.textContent = text;
+        return l;
+      };
+      const autoRow = document.createElement('div');
+      autoRow.style.cssText = 'display:flex;';
       const quickRow = document.createElement('div');
       quickRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;';
-      const quickBtn = (text, onClick) => {
+      const quickBtn = (target, text, onClick) => {
         const b = document.createElement('button');
         b.className = 'w-btn subtle';
         b.style.cssText = 'padding:2px 8px;font-size:11px;';
         b.textContent = text;
         b.addEventListener('click', onClick);
-        quickRow.appendChild(b);
+        target.appendChild(b);
+        return b;
       };
-      quickBtn('📍 自动跟随网络位置', async () => {
+      const autoBtn = quickBtn(autoRow, '📍 自动跟随网络位置', async () => {
         await applyLocation(null, '已切换为自动定位');
         pickerWrap.style.display = 'none';
       });
-      PRESET_CITIES.forEach(([display, name, la, lo]) => quickBtn(display, async () => {
-        await applyLocation({ city: name, lat: la, lon: lo }, '已切换到 ' + name);
-        pickerWrap.style.display = 'none';
-      }));
-      pickerWrap.appendChild(quickRow);
+      PRESET_CITIES.forEach(([display, name, la, lo]) => {
+        const b = quickBtn(quickRow, display, async () => {
+          await applyLocation({ city: name, lat: la, lon: lo }, '已切换到 ' + name);
+          pickerWrap.style.display = 'none';
+        });
+        b.dataset.city = name;
+      });
+      // 打开面板时标记当前生效来源：没设手动城市高亮「自动跟随」，否则匹配城市按钮高亮
+      const refreshCityActive = () => {
+        const cur = weatherCache && weatherCache.city;
+        const manualSet = !!localStorage.getItem('deskaura_weather_location');
+        autoBtn.style.background = !manualSet ? 'rgba(56,189,248,0.35)' : '';
+        autoBtn.style.borderColor = !manualSet ? 'rgba(56,189,248,0.55)' : '';
+        autoBtn.style.color = !manualSet ? '#fff' : '';
+        quickRow.querySelectorAll('button[data-city]').forEach(b => {
+          const hit = cur && (b.dataset.city === cur || cur.startsWith(b.dataset.city));
+          b.style.background = hit ? 'rgba(56,189,248,0.35)' : '';
+          b.style.borderColor = hit ? 'rgba(56,189,248,0.55)' : '';
+          b.style.color = hit ? '#fff' : '';
+        });
+      };
+      quickWrap.appendChild(quickLabel('定位方式'));
+      quickWrap.appendChild(autoRow);
+      quickWrap.appendChild(quickLabel('常用城市'));
+      quickWrap.appendChild(quickRow);
+      pickerWrap.appendChild(quickWrap);
 
       const scheduleWeatherAutoRefresh = (myGen) => {
         if (myGen !== weatherRenderGen) return;
