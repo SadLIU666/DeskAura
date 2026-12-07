@@ -1,0 +1,480 @@
+// DeskAura 前端 盒子防重叠、贴边收起、鼠标穿透命中区、分类与排序规则
+// 由 index.html 的内联脚本按原顺序拆出；各段共享同一个全局作用域，必须按 index.html 里的顺序加载。
+// 行内容保持原样（含两格缩进），因为跨行模板字符串对空白敏感。
+
+  // =========================================================================
+  // 盒体边界防重叠物理引擎 (Non-Overlapping Collision & Boundary Separation)
+  // 任何移动、缩放、新建盒子/功能格子都严格保持至少 BOX_MARGIN 像素边界感
+  // =========================================================================
+  const BOX_MARGIN = 14;
+  // 贴边收起后留在屏幕上的抓取条宽度（与 CSS 的 --dock-tab 保持一致）
+  const DOCK_TAB = 34;
+  // 贴边收起的触发距离：光标必须真正推到屏幕边缘才算「有意贴边」，
+  // 否则只是被拖拽限位夹到右边，不应该自动收起（长条盒子尤其明显）
+  const DOCK_TRIGGER = 10;
+  let boxCollisionEnabled = localStorage.getItem('deskaura_box_collision') !== '0';
+
+  // 只有「不太宽」的盒子才自动收起：长条盒子收起来只剩一条窄缝，
+  // 视觉上等于消失，直接贴靠边缘保持可见更合理
+  function isDockHidable(boxOrW) {
+    const w = typeof boxOrW === 'number' ? boxOrW : (boxOrW.w || 340);
+    return w <= Math.max(380, window.innerWidth * 0.42);
+  }
+
+  // 取消贴边：把盒子拉回桌面内并重绘（菜单 / 整理 / 诊断都用它）
+  function undockBox(box, opts = {}) {
+    if (!box || !box.edgeDock) return false;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const w = box.w || 340, h = box.collapsed ? 42 : (box.h || 300);
+    box.edgeDock = '';
+    box.x = Math.round(Math.max(24, Math.min(box.x, Math.max(24, vw - w - 24))));
+    box.y = Math.round(Math.max(64, Math.min(box.y, Math.max(64, vh - Math.min(h, vh - 80)))));
+    saveState();
+    if (!opts.silent) {
+      renderDesktop(document.getElementById('search-input').value);
+      showToast(`「${box.title}」已取消贴边，可正常拖动`);
+    }
+    return true;
+  }
+
+  function getBoxBounds(b, ox, oy, ow, oh) {
+    const hdrH = document.body.classList.contains('ui-compact') ? 36 : (document.body.classList.contains('ui-cozy') ? 46 : 42);
+    const x = ox !== undefined ? ox : b.x;
+    const y = oy !== undefined ? oy : b.y;
+    const w = ow !== undefined ? ow : (b.w || 340);
+    const h = oh !== undefined ? oh : (b.collapsed ? hdrH : (b.h || 300));
+    return { x, y, w, h };
+  }
+
+  function rectsOverlap(a, b, margin = BOX_MARGIN) {
+    return !(
+      a.x + a.w + margin <= b.x ||
+      a.x >= b.x + b.w + margin ||
+      a.y + a.h + margin <= b.y ||
+      a.y >= b.y + b.h + margin
+    );
+  }
+
+  function getActiveOtherBoxes(ignoreId) {
+    return boxes.filter(o => o.id !== ignoreId && !o.edgeDock);
+  }
+
+  function clampCoordsToScreen(x, y, w, h) {
+    const maxX = Math.max(0, window.innerWidth - w);
+    const maxY = Math.max(0, window.innerHeight - Math.min(h, 42));
+    return {
+      x: Math.round(Math.max(0, Math.min(maxX, x))),
+      y: Math.round(Math.max(0, Math.min(maxY, y)))
+    };
+  }
+
+  function hasAnyOverlap(cand, ignoreId, margin = BOX_MARGIN) {
+    const others = getActiveOtherBoxes(ignoreId);
+    for (const o of others) {
+      if (rectsOverlap(cand, getBoxBounds(o), margin)) return true;
+    }
+    return false;
+  }
+
+  // 拖动时实时防重叠：计算最小推出向量 + 沿相邻盒子边界顺滑贴边滑动
+  function resolveBoxCollision(dragId, candX, candY, w, h, fallbackX, fallbackY) {
+    const collidedIds = new Set();
+    if (!boxCollisionEnabled) {
+      const c = clampCoordsToScreen(candX, candY, w, h);
+      return { x: c.x, y: c.y, collidedIds };
+    }
+
+    const others = getActiveOtherBoxes(dragId).map(o => ({ id: o.id, rect: getBoxBounds(o) }));
+    let pos = clampCoordsToScreen(candX, candY, w, h);
+
+    // 检测初步碰撞并尝试最小轴向推出（最多 6 轮迭代处理多盒角落）
+    for (let iter = 0; iter < 6; iter++) {
+      let moved = false;
+      for (const { id, rect: o } of others) {
+        const cur = { x: pos.x, y: pos.y, w, h };
+        if (!rectsOverlap(cur, o, BOX_MARGIN)) continue;
+        collidedIds.add(id);
+
+        const pushLeft  = (o.x - BOX_MARGIN - w) - pos.x;   // 负值：往左推
+        const pushRight = (o.x + o.w + BOX_MARGIN) - pos.x; // 正值：往右推
+        const pushUp    = (o.y - BOX_MARGIN - h) - pos.y;   // 负值：往上推
+        const pushDown  = (o.y + o.h + BOX_MARGIN) - pos.y; // 正值：往下推
+
+        const candidates = [
+          { dx: pushLeft, dy: 0 },
+          { dx: pushRight, dy: 0 },
+          { dx: 0, dy: pushUp },
+          { dx: 0, dy: pushDown }
+        ].filter(c => {
+          const nx = pos.x + c.dx;
+          const ny = pos.y + c.dy;
+          return nx >= 0 && nx + w <= window.innerWidth && ny >= 0 && ny + Math.min(h, 42) <= window.innerHeight;
+        }).sort((a, b) => (Math.abs(a.dx) + Math.abs(a.dy)) - (Math.abs(b.dx) + Math.abs(b.dy)));
+
+        if (candidates.length > 0) {
+          pos = clampCoordsToScreen(pos.x + candidates[0].dx, pos.y + candidates[0].dy, w, h);
+          moved = true;
+        }
+      }
+      if (!moved) break;
+    }
+
+    // 若仍存在重叠（例如卡在两个盒子狭缝中），尝试仅沿单轴顺滑滑动，彻底禁止穿透重合
+    if (hasAnyOverlap({ x: pos.x, y: pos.y, w, h }, dragId, BOX_MARGIN)) {
+      const slideX = clampCoordsToScreen(candX, fallbackY, w, h);
+      if (!hasAnyOverlap({ x: slideX.x, y: slideX.y, w, h }, dragId, BOX_MARGIN)) {
+        return { x: slideX.x, y: slideX.y, collidedIds };
+      }
+      const slideY = clampCoordsToScreen(fallbackX, candY, w, h);
+      if (!hasAnyOverlap({ x: slideY.x, y: slideY.y, w, h }, dragId, BOX_MARGIN)) {
+        return { x: slideY.x, y: slideY.y, collidedIds };
+      }
+      return { x: fallbackX, y: fallbackY, collidedIds };
+    }
+
+    return { x: pos.x, y: pos.y, collidedIds };
+  }
+
+  // 缩放尺寸时限制最大宽高，防止拉大盒子覆盖相邻盒子。
+  // 关键约束：CSS resize 以左上角为锚点，尺寸只会往「右 / 下」增长，
+  // 所以只需处理右侧与下方的邻居；但右下斜角邻居会让宽高互相影响，
+  // 因此要迭代收敛，最后再做一次重叠兜底（旧版 else-if 只限一个轴 → 必然漏判）。
+  function clampBoxSizeAgainstNeighbors(box, candW, candH) {
+    const MIN_W = 180, MIN_H = 120;
+    // 无论开没开防重叠，尺寸都不允许超过视口，否则贴边后会整块跑出屏幕
+    const maxW = Math.max(MIN_W, window.innerWidth - 32);
+    const maxH = Math.max(MIN_H, window.innerHeight - 32);
+    // 也不能宽到把右下角的缩放柄推出屏幕（推出去就再也拉不回来了）
+    const availW = Math.max(MIN_W, window.innerWidth - Math.max(0, Math.round(box.x)) - 8);
+    const viewportW = Math.max(MIN_W, Math.min(candW, maxW, availW));
+    const viewportH = Math.max(MIN_H, Math.min(candH, maxH));
+    if (!boxCollisionEnabled || box.edgeDock) {
+      return { w: Math.round(viewportW), h: Math.round(viewportH) };
+    }
+    // 以「上一次的合法尺寸」为基准：缩小永远安全，只有超过基准的增量才可能压到别人
+    const baseW = Math.max(MIN_W, Math.round(box.w || 340));
+    const baseH = Math.max(MIN_H, Math.round(box.h || 300));
+    let w = viewportW, h = viewportH;
+    const others = getActiveOtherBoxes(box.id).map(o => getBoxBounds(o));
+
+    for (let pass = 0; pass < 4; pass++) {
+      let changed = false;
+      for (const o of others) {
+        // 纵向与候选矩形相交 → 右侧的邻居会把右缘钉住
+        const verticalTouch = o.y < box.y + h + BOX_MARGIN && o.y + o.h + BOX_MARGIN > box.y;
+        if (verticalTouch && o.x >= box.x + baseW - 1) {
+          const limit = Math.floor(o.x - BOX_MARGIN - box.x);
+          if (limit < w) {
+            w = limit >= MIN_W ? limit : Math.max(MIN_W, Math.min(w, baseW));
+            changed = true;
+          }
+        }
+        // 横向与候选矩形相交 → 下方的邻居会把下缘钉住
+        const horizontalTouch = o.x < box.x + w + BOX_MARGIN && o.x + o.w + BOX_MARGIN > box.x;
+        if (horizontalTouch && o.y >= box.y + baseH - 1) {
+          const limit = Math.floor(o.y - BOX_MARGIN - box.y);
+          if (limit < h) {
+            h = limit >= MIN_H ? limit : Math.max(MIN_H, Math.min(h, baseH));
+            changed = true;
+          }
+        }
+      }
+      if (!changed) break;
+    }
+
+    // 兜底：任何残余重叠都不允许落盘，直接退回上一次的合法尺寸
+    if (hasAnyOverlap({ x: box.x, y: box.y, w, h }, box.id, BOX_MARGIN)) {
+      w = Math.max(MIN_W, Math.min(w, baseW));
+      h = Math.max(MIN_H, Math.min(h, baseH));
+    }
+    return { w: Math.round(w), h: Math.round(h) };
+  }
+
+  // —— 统一的尺寸提交入口 ——
+  // 盒子的形状有三条写入路径：原生 resize 松手(endResize)、元素自身 mouseup、
+  // ResizeObserver 中间帧。以前只有第一条做限幅，后两条直接写原始尺寸，
+  // 于是「改完形状就压到隔壁格子」，且下一次限幅还会拿被污染的 box.w 当基准。
+  // 现在全部改走这里：先限幅、再落样式、再（防抖）落盘。
+  let boxSizeSaveTimer = null;
+  function scheduleBoxSizeSave() {
+    clearTimeout(boxSizeSaveTimer);
+    boxSizeSaveTimer = setTimeout(() => { boxSizeSaveTimer = null; saveState(); }, 180);
+  }
+  function flushBoxSizeSave() {
+    if (!boxSizeSaveTimer) return;
+    clearTimeout(boxSizeSaveTimer);
+    boxSizeSaveTimer = null;
+    saveState();
+  }
+
+  function commitBoxSize(box, el, rawW, rawH) {
+    if (!box || !el || !el.isConnected || box.collapsed) return { w: box.w, h: box.h, clamped: false };
+    if (!(rawW > 80) || !(rawH > 60)) return { w: box.w, h: box.h, clamped: false };
+    const target = clampBoxSizeAgainstNeighbors(box, rawW, rawH);
+    const changed = Math.abs((box.w || 0) - target.w) > 1 || Math.abs((box.h || 0) - target.h) > 1;
+    box.w = target.w;
+    box.h = target.h;
+    if (Math.round(el.offsetWidth) !== target.w) el.style.width = target.w + 'px';
+    if (Math.round(el.offsetHeight) !== target.h) el.style.height = target.h + 'px';
+    if (typeof el.__applyColumns === 'function') el.__applyColumns();
+    if (changed) scheduleBoxSizeSave();
+    syncHitRects();
+    return { w: target.w, h: target.h, clamped: target.w < rawW - 1 || target.h < rawH - 1 };
+  }
+
+  // 为新建盒子或新开启的功能格子寻找不与任何现有盒子重合的空位
+  function findFreeSpotForBox(w, h, prefX = 40, prefY = 64, ignoreId = null) {
+    const start = clampCoordsToScreen(prefX, prefY, w, h);
+    if (!boxCollisionEnabled || !hasAnyOverlap({ x: start.x, y: start.y, w, h }, ignoreId, BOX_MARGIN)) {
+      return start;
+    }
+    const step = 28;
+    const maxX = Math.max(16, window.innerWidth - w - 16);
+    const maxY = Math.max(64, window.innerHeight - h - 16);
+    // 优先从右侧/空白网格扫描
+    for (let y = 64; y <= maxY; y += step) {
+      for (let x = 24; x <= maxX; x += step) {
+        if (!hasAnyOverlap({ x, y, w, h }, ignoreId, BOX_MARGIN)) {
+          return { x, y };
+        }
+      }
+    }
+    return start;
+  }
+
+  // 启动或分辨率变化时自动解开任何已重合的盒子
+  function deoverlapAllBoxes() {
+    if (!boxCollisionEnabled) return false;
+    let changed = false;
+    const placed = [];
+    for (const b of boxes) {
+      if (b.edgeDock) continue;
+      const rect = getBoxBounds(b);
+      const conflict = placed.some(p => rectsOverlap(rect, p, BOX_MARGIN));
+      if (conflict) {
+        const spot = findFreeSpotForBox(rect.w, rect.h, b.x, b.y, b.id);
+        if (spot.x !== b.x || spot.y !== b.y) {
+          b.x = spot.x;
+          b.y = spot.y;
+          changed = true;
+        }
+      }
+      placed.push(getBoxBounds(b));
+    }
+    return changed;
+  }
+
+  function syncClipboardBackendState() {
+    if (!invoke) return;
+    const needClip = boxes.some(b => b.widgetType === 'clipboard') || (boxes.some(b => b.widgetType === 'note') && !!noteData.autoClip);
+    invoke('set_clipboard_watch', { enable: needClip }).catch(() => {});
+  }
+
+  function hexToRgba(hex, alpha) {
+    const clean = (hex || DEFAULT_GLASS_COLOR).replace('#', '');
+    const bigint = parseInt(clean, 16);
+    return `rgba(${(bigint >> 16) & 255}, ${(bigint >> 8) & 255}, ${bigint & 255}, ${alpha})`;
+  }
+
+  // 格子名称 / 图标是用户输入，插入 innerHTML 前必须转义，
+  // 否则名字里写个 < 就能把整个标题栏拆掉（改名功能上线后这条才真正暴露）
+  function escHtml(v) {
+    return String(v == null ? '' : v)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function syncHitRects() {
+    if (!invoke || modalOpen) return;
+    if (isPeeking) { invoke('update_hit_rects', { rects: [] }); return; }
+    const rects = [];
+    const pad = 6;
+    const pill = document.getElementById('control-pill');
+    if (pill) { const r = pill.getBoundingClientRect(); rects.push({ x: r.left - pad, y: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 }); }
+    const sb = document.getElementById('search-bar');
+    if (sb && sb.classList.contains('active')) { const r = sb.getBoundingClientRect(); rects.push({ x: r.left - pad, y: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 }); }
+    const ctx = document.getElementById('ctx-menu');
+    if (ctx && ctx.style.display === 'flex') { const r = ctx.getBoundingClientRect(); rects.push({ x: r.left - pad, y: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 }); }
+    const stage = document.getElementById('desktop-stage');
+    if (stage && !stage.classList.contains('hidden-mode')) {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const boxById = new Map(boxes.map(b => [b.id, b]));
+      document.querySelectorAll('.fence-box').forEach(el => {
+        // 贴边收起的盒子只剩一条抓取条：命中区按数据模型算，绝不能用
+        // getBoundingClientRect —— transform 有 0.26s 过渡，途中量到的是
+        // 半路坐标，命中区会停在屏幕中间，于是抓取条「看得见但点不到」。
+        const box = boxById.get(el.dataset.id);
+        if (box && box.edgeDock && el.classList.contains('dock-hidden')) {
+          const inward = 10;   // 抓取条内侧再多给 10px，鼠标贴近边缘就能唤出
+          const h = box.collapsed ? 42 : (el.offsetHeight || box.h || 300);
+          const y = Math.max(0, Math.min(box.y, vh));
+          const x = box.edgeDock === 'right' ? vw - DOCK_TAB - inward - pad : 0;
+          rects.push({
+            x,
+            y: y - pad,
+            width: DOCK_TAB + inward + pad * 2,
+            height: Math.min(h, Math.max(24, vh - y)) + pad * 2
+          });
+          return;
+        }
+        const r = el.getBoundingClientRect();
+        rects.push({ x: r.left - pad, y: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 });
+      });
+    }
+    invoke('update_hit_rects', { rects });
+  }
+
+  // 贴边盒子：抓取条 + 悬停展开。
+  // 统一在渲染末尾绑定，文件盒子和功能格子共用同一套，不会两边各写一份漏掉一边。
+  function decorateDockedBoxes() {
+    document.querySelectorAll('.fence-box.docked-left, .fence-box.docked-right').forEach(el => {
+      const box = boxes.find(b => b.id === el.dataset.id);
+      if (!box || !box.edgeDock) return;
+
+      if (!el.querySelector('.dock-grip')) {
+        const grip = document.createElement('div');
+        grip.className = 'dock-grip';
+        // 右侧贴边收起时抓取条在盒子左缘，箭头朝左表示「点我滑出来」
+        grip.textContent = box.edgeDock === 'right' ? '‹' : '›';
+        el.appendChild(grip);
+      }
+      // 同一个元素可能被重复装饰（例如拖动结束后恢复贴边类名），只绑一次
+      if (el.dataset.dockWired === '1') return;
+      el.dataset.dockWired = '1';
+
+      // transform 过渡结束后再校准一次命中区，避免命中区停在过渡半路
+      const resyncSoon = () => {
+        requestAnimationFrame(syncHitRects);
+        setTimeout(syncHitRects, 300);
+      };
+
+      let hideTimer = 0;
+      const reveal = () => {
+        clearTimeout(hideTimer);
+        el.classList.remove('dock-hidden');
+        resyncSoon();
+      };
+      const scheduleHide = () => {
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(() => {
+          if (el.classList.contains('dragging')) return;
+          if (el.matches(':hover')) return;
+          el.classList.add('dock-hidden');
+          resyncSoon();
+        }, 240);
+      };
+
+      el.addEventListener('mouseenter', reveal);
+      el.addEventListener('mouseleave', scheduleHide);
+
+      // 抓取条上按下：先把盒子滑出来，并吞掉这一次按下（不启动拖拽），
+      // 这样「点一下」是展开、「再按住」才是拖动，不会出现点了又立刻缩回去
+      el.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        if (!el.classList.contains('dock-hidden')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        reveal();
+        if (invoke) invoke('focus_window').catch(() => {});
+      }, true);
+    });
+  }
+
+  function getFallbackGlyph(item) {
+    if (item.is_dir) return '📁';
+    const map = { lnk: '🚀', exe: '⚙️', pdf: '📕', doc: '📘', docx: '📘', xls: '📗', xlsx: '📗', png: '🖼️', jpg: '🖼️', mp4: '🎬', zip: '📦', rar: '📦', txt: '📝', md: '📝' };
+    return map[item.ext] || '📄';
+  }
+
+  function matchBoxRule(item, rules) {
+    if (!Array.isArray(rules) || rules.length === 0) return false;
+    const itemExt = (item.ext || '').toLowerCase();
+    const itemName = (item.name || '').toLowerCase();
+    for (const rawRule of rules) {
+      const rule = String(rawRule || '').trim().toLowerCase();
+      if (!rule) continue;
+      if (rule.includes('*') || rule.includes('?')) {
+        const escaped = rule.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
+        try {
+          if (new RegExp(`^${escaped}$`, 'i').test(itemName)) return true;
+        } catch (_) {}
+      } else {
+        const cleanExt = rule.replace(/^\./, '');
+        if (itemExt && itemExt === cleanExt) return true;
+      }
+    }
+    return false;
+  }
+
+  function sortBoxItems(list, box) {
+    const mode = box.sortBy || 'manual';
+    const arr = [...list];
+    if (mode === 'name') arr.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
+    else if (mode === 'ext') arr.sort((a, b) => (a.is_dir === b.is_dir ? a.ext.localeCompare(b.ext) : a.is_dir ? -1 : 1));
+    else if (mode === 'time') arr.sort((a, b) => (b.modified || 0) - (a.modified || 0));
+    else if (box.customOrder && box.customOrder.length > 0) {
+      const idxMap = new Map(box.customOrder.map((p, idx) => [p, idx]));
+      arr.sort((a, b) => (idxMap.has(a.path) ? idxMap.get(a.path) : 99999) - (idxMap.has(b.path) ? idxMap.get(b.path) : 99999));
+    }
+    return arr;
+  }
+
+  function classifyDesktopItems(items) {
+    const groups = {};
+    const fileBoxes = boxes.filter(b => (!b.widgetType || b.widgetType === 'files') && !b.portalPath);
+    fileBoxes.forEach(b => { groups[b.id] = []; });
+    const fallbackBox = fileBoxes.find(b => b.id === 'other') || fileBoxes[0];
+    items.forEach(item => {
+      const manualBoxId = manualMap[item.path];
+      if (manualBoxId && groups[manualBoxId]) { groups[manualBoxId].push(item); return; }
+      const match = fileBoxes.find(b => matchBoxRule(item, b.exts));
+      if (match && groups[match.id]) { groups[match.id].push(item); return; }
+      if (fallbackBox && groups[fallbackBox.id]) groups[fallbackBox.id].push(item);
+    });
+    return groups;
+  }
+
+  function updateSelectionVisuals() {
+    document.querySelectorAll('.icon-card').forEach(c => {
+      c.classList.toggle('selected', selectedPaths.has(c.dataset.path));
+    });
+  }
+
+  function clearSelection() {
+    if (selectedPaths.size > 0) {
+      selectedPaths.clear();
+      updateSelectionVisuals();
+    }
+  }
+
+  function getActivePortalDir(box) {
+    if (!box.portalPath) return '';
+    const stack = portalNavStack[box.id];
+    if (Array.isArray(stack) && stack.length > 0) return stack[stack.length - 1];
+    return box.portalPath;
+  }
+
+  async function navigatePortalSubdir(box, targetFolder) {
+    if (!invoke || !box.portalPath) return;
+    if (!Array.isArray(portalNavStack[box.id])) portalNavStack[box.id] = [box.portalPath];
+    portalNavStack[box.id].push(targetFolder);
+    portalCache[box.id] = await invoke('get_folder_items', { folderPath: targetFolder });
+    clearSelection();
+    renderDesktop(document.getElementById('search-input').value);
+  }
+
+  async function navigatePortalBack(box) {
+    if (!invoke || !box.portalPath) return;
+    const stack = portalNavStack[box.id];
+    if (Array.isArray(stack) && stack.length > 1) {
+      stack.pop();
+      const prevDir = stack[stack.length - 1];
+      portalCache[box.id] = await invoke('get_folder_items', { folderPath: prevDir });
+      clearSelection();
+      renderDesktop(document.getElementById('search-input').value);
+    }
+  }
