@@ -4,9 +4,22 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.13_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.13/DeskAura_0.7.13_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.13_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.13/DeskAura_0.7.13_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.14_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.14/DeskAura_0.7.14_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.14_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.14/DeskAura_0.7.14_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.14 更新内容（一轮稳定性 + 结构优化，无新功能）
+
+- **修复「弹窗打开几秒后又被别的窗口盖住」**：v0.7.13 给弹窗做的临时置顶会被自动整理线程每 3 秒一次的贴底校准打回去（校准只看 peek 状态，不知道有弹窗）。现在应用状态里多了一个「弹窗置顶中」标记，期间贴底校准让路，关闭弹窗即恢复贴底
+- **修复剪贴板可能被永久占住**：复制文件到剪贴板时，若内存分配失败会在「已打开剪贴板」的状态下提前返回，此后所有程序（含资源管理器）都复制不了，直到 DeskAura 退出。改为先备好内存再打开剪贴板，所有失败路径都会关闭并释放
+- **粘贴 / 解压 / 回收站 / 移动不再卡死整个应用**：这些命令原本是同步的，跑在主线程上——粘贴一个大文件夹或解压 zip 期间，托盘菜单和两个窗口全无响应。已改为 async，Tauri 会把它们放到后台线程执行
+- **桌面列表不再丢最后一次变化**：`fs-changed` 原来是固定节流（450ms 内只放行第一个事件），下载的 `.crdownload → 正式名` 改名往往紧跟在第一个事件后面，被节流丢掉，界面停在旧状态。改为尾部触发：事件静默 320ms 后统一发一次
+- **公共桌面不再写死 `C:\Users\Public\Desktop`**：改用系统已知文件夹接口获取，系统盘不在 C: 或该目录被重定向时也能正常扫描
+- **鼠标钩子看门狗修正**：原来只要 2 秒没有钩子事件就切兜底轮询（鼠标静止时本来就没事件，属于误判），且切过去后永不恢复、兜底每 2 秒才重算一次穿透。现在要求「光标确实动过」才判定钩子被摘除，钩子恢复后自动退出兜底，兜底期间每 300ms 重算
+- **重复启动不再静默退出**：双击桌面图标时如果 DeskAura 已在运行，现在会通过命名管道让已运行的实例把设置窗口弹出来
+- **结构**：`index.html`（5137 行）拆分为 `styles.css` + `src/js/` 下 11 个按原顺序加载的脚本文件，行为逐行等价；Rust 侧合并了两份 ShellExecuteW 封装、两处 EnumWindows 对话框枚举、五处「唯一文件名」循环等重复代码，并清理了死代码
+- **测试**：前端回归套件正式入库（`tests/frontend/`，6 个套件共 268 项断言，运行器用无头 Edge，约 5 秒跑完），此前这些套件只散落在本机临时目录
+- **启动容错**：启动时读取 localStorage 的裸 `JSON.parse` 全部加了保护——条目损坏时不再让整段脚本挂掉，而是按「没有存过」处理，交给 state.json 原子备份自动恢复
 
 ## v0.7.13 更新内容（修复「图标尺寸预览是小的，保存后又变成大的」）
 
