@@ -1,4 +1,5 @@
 use std::fs;
+use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -78,7 +79,13 @@ fn spawn_watchdog_if_needed() {
     }
     if let Ok(exe) = std::env::current_exe() {
         let my_pid = std::process::id().to_string();
-        if let Ok(child) = Command::new(exe).args(["--guard-pid", &my_pid]).spawn() {
+        let child = Command::new(exe)
+            .args(["--guard-pid", &my_pid])
+            // 调试版是控制台子系统程序：不加这个标志，看门狗子进程会自己开一个黑窗口
+            // （历史上「每次开机弹终端」就是这么来的，正式版无感）
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .spawn();
+        if let Ok(child) = child {
             GUARD_CHILD_PID.store(child.id(), Ordering::SeqCst);
         }
     }

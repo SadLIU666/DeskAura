@@ -127,6 +127,9 @@ fn main() {
             let preview = is_preview_mode();
 
             if !preview {
+                // 老版本可能把调试版注册成了自启动（开机就会弹黑窗口），启动时纠正一次
+                commands::heal_stale_autostart();
+
                 // 后续实例启动时通过命名管道送来激活信号，在这里把设置窗口亮出来
                 single_instance::spawn_activation_listener(app.handle().clone());
 
