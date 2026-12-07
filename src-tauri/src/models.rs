@@ -58,6 +58,9 @@ pub struct AppState {
     pub auto_organize: Arc<AtomicBool>,
     /// 弹窗打开期间主窗口被临时置顶；此时贴底校准必须让路，否则弹窗会被前台窗口盖住
     pub modal_foreground: Arc<AtomicBool>,
+    /// 系统对话框（选择文件夹 / 导入配置）正在前台：对话框是普通层级窗口，
+    /// 期间必须让主窗口退回桌面层，否则会被置顶的主窗口压住并吞掉全部点击
+    pub system_dialog_open: Arc<AtomicBool>,
 }
 
 #[derive(Serialize, Clone, Debug)]

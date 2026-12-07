@@ -62,8 +62,10 @@ pub fn set_peek_mode(window: tauri::WebviewWindow, peek: bool, state: State<AppS
 #[tauri::command]
 pub fn set_modal_foreground(window: tauri::WebviewWindow, enable: bool, state: State<AppState>) {
     state.modal_foreground.store(enable, Ordering::SeqCst);
+    // 系统对话框开着时不能让位失效，否则对话框又被压回去
+    let topmost = enable && !state.system_dialog_open.load(Ordering::SeqCst);
     if let Ok(raw_hwnd) = window.hwnd() {
-        set_window_peek_mode(HWND(raw_hwnd.0), enable);
+        set_window_peek_mode(HWND(raw_hwnd.0), topmost);
     }
 }
 
@@ -779,14 +781,69 @@ fn pick_path_with_dialog(folders_only: bool) -> Option<String> {
     }
 }
 
+/// 主窗口此刻是否应该处于「置顶」：弹窗打开期间置顶，但系统对话框期间必须让位
+fn effective_foreground(state: &State<AppState>) -> bool {
+    state.modal_foreground.load(Ordering::SeqCst) && !state.system_dialog_open.load(Ordering::SeqCst)
+}
+
+fn apply_main_foreground(app: &tauri::AppHandle, topmost: bool) {
+    if let Some(win) = app.get_webview_window("main") {
+        if let Ok(raw) = win.hwnd() {
+            set_window_peek_mode(HWND(raw.0), topmost);
+        }
+    }
+}
+
+/// 弹系统对话框（选择文件夹 / 导入配置）期间的窗口让位守卫。
+///
+/// DIY 面板打开时主窗口是「置顶 + 整窗接收点击」的（否则弹窗会被前台应用盖住），
+/// 但系统对话框是普通层级窗口：不让位就会被压在置顶的 DeskAura 窗口下面，
+/// 而且全屏的主窗口会把整屏点击全部吞掉 —— 表现为选择文件夹的窗口点不动、一碰就消失。
+/// 对话框期间临时退回桌面层并恢复鼠标穿透，退出时按弹窗的最新状态还原
+///（期间面板若被快捷键关掉，就不会再把窗口重新顶上去）。
+struct DialogForegroundGuard {
+    app: tauri::AppHandle,
+    released: bool,
+}
+
+impl DialogForegroundGuard {
+    fn new(app: tauri::AppHandle) -> Self {
+        let released = {
+            let state = app.state::<AppState>();
+            let topmost = effective_foreground(&state);
+            state.system_dialog_open.store(true, Ordering::SeqCst);
+            topmost
+        };
+        if released {
+            apply_main_foreground(&app, false);
+        }
+        Self { app, released }
+    }
+}
+
+impl Drop for DialogForegroundGuard {
+    fn drop(&mut self) {
+        let restore = {
+            let state = self.app.state::<AppState>();
+            state.system_dialog_open.store(false, Ordering::SeqCst);
+            effective_foreground(&state)
+        };
+        if self.released {
+            apply_main_foreground(&self.app, restore);
+        }
+    }
+}
+
 #[tauri::command]
-pub async fn import_config_json() -> Option<String> {
+pub async fn import_config_json(app: tauri::AppHandle) -> Option<String> {
+    let _guard = DialogForegroundGuard::new(app);
     let path_str = pick_path_with_dialog(false)?;
     fs::read_to_string(path_str).ok()
 }
 
 #[tauri::command]
-pub async fn pick_folder() -> Option<String> {
+pub async fn pick_folder(app: tauri::AppHandle) -> Option<String> {
+    let _guard = DialogForegroundGuard::new(app);
     pick_path_with_dialog(true)
 }
 

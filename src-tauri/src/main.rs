@@ -121,6 +121,7 @@ fn main() {
             desktop_icons_hidden: Arc::clone(&hidden_for_auto),
             auto_organize: Arc::clone(&auto_enabled),
             modal_foreground: Arc::new(AtomicBool::new(false)),
+            system_dialog_open: Arc::new(AtomicBool::new(false)),
         })
         .setup(move |app| {
             let window = app.get_webview_window("main").unwrap();
