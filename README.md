@@ -4,9 +4,18 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.14_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.14/DeskAura_0.7.14_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.14_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.14/DeskAura_0.7.14_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.15_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.15/DeskAura_0.7.15_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.15_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.15/DeskAura_0.7.15_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.15 更新内容（删除功能 + 三处层级/显示修正）
+
+- **新增「彻底删除」**：盒子内右键在「🗑️ 移入回收站」下面多一条「❌ 彻底删除」，快捷键 `Shift+Delete`（`Delete` 仍是进回收站）。删除前会弹应用内确认框，写明删的是哪个文件 / 几项并提示不可恢复，**焦点默认落在「取消」**，回车误按也不会删。后端另加护栏：盘根目录、Windows 目录、用户目录本身一律拒绝彻底删除，防止路径异常时一删一整棵树
+- **修复「映射文件夹 / 导入配置」点开后选择框看不见也点不动**：外观面板打开期间主窗口是「置顶 + 整窗接收点击」的，而系统文件夹对话框是普通层级窗口，会被压在下面、点击全被上层吞掉。现在对话框打开期间主窗口临时退回桌面层，关闭后按弹窗的最新状态还原（期间面板被快捷键关掉也不会误置顶）
+- **修复隐藏文件变成幽灵图标**：扫描目录时只按文件名排除 `desktop.ini` 和点开头的文件，不看属性，于是程序偷偷放在桌面的 `zcode.ico`（带 Hidden + System）会出现在格子里，而资源管理器里根本没有它。现在扫描与自动归类都按文件属性过滤，与资源管理器默认视图一致
+- **修复开机弹黑色终端窗口**：调试版是控制台子系统程序，历史上曾被注册成开机自启动，每次开机就带出一个终端。现在看门狗子进程统一带 `CREATE_NO_WINDOW`，正式版启动时检测到自启动项还指向 `target\debug` 会自动纠正
+- **移入回收站失败不再静默**：以前只丢一句「文件可能正在被占用」。现在后端区分三种失败（返回码非 0 / 返回 0 但操作被中止 / 返回 0 但文件仍然存在）并把错误码翻译成可操作说明（例如「拒绝访问：公共桌面的快捷方式等系统位置需要管理员权限」），前端原样显示
+- **重复启动不再静默退出**：DeskAura 已在运行时再次启动，会通过命名管道让已运行的实例把设置窗口弹出来
 
 ## v0.7.14 更新内容（一轮稳定性 + 结构优化，无新功能）
 
