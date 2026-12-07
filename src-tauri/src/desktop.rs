@@ -4,13 +4,13 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 use tauri::{PhysicalPosition, PhysicalSize, WebviewWindow};
 use windows::core::{w, PCWSTR};
-use windows::Win32::Foundation::{BOOL, HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{BOOL, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTOPRIMARY};
 use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowExW, FindWindowW, GetClassNameW, GetSystemMetrics, GetWindowLongPtrW,
+    EnumWindows, FindWindowExW, FindWindowW, GetSystemMetrics, GetWindowLongPtrW,
     IsIconic, IsWindowVisible, SendMessageTimeoutW, SetForegroundWindow, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, SystemParametersInfoW, WindowFromPoint, GWL_EXSTYLE, HWND_BOTTOM,
+    SetWindowPos, ShowWindow, SystemParametersInfoW, GWL_EXSTYLE, HWND_BOTTOM,
     HWND_TOPMOST, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
     SPI_GETWORKAREA, SMTO_ABORTIFHUNG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_RESTORE,
     SW_SHOW, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WM_COMMAND, WM_CONTEXTMENU, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
@@ -176,30 +176,6 @@ pub fn set_native_desktop_icons_visible(visible: bool) {
             return;
         }
         let _ = ShowWindow(def_view, if visible { SW_SHOW } else { SW_HIDE });
-    }
-}
-
-/// 校验光标坐标正下方是否为桌面背景层（排除浏览器、游戏、资源管理器等第三方窗口）
-#[allow(dead_code)]
-pub fn is_desktop_surface_point(pt: POINT, own_hwnd: HWND) -> bool {
-    unsafe {
-        let hit = WindowFromPoint(pt);
-        if hit.0.is_null() {
-            return false;
-        }
-        if hit == own_hwnd {
-            return true;
-        }
-        let mut buf = [0u16; 64];
-        let len = GetClassNameW(hit, &mut buf);
-        if len <= 0 {
-            return false;
-        }
-        let cls = String::from_utf16_lossy(&buf[..len as usize]);
-        matches!(
-            cls.as_str(),
-            "Progman" | "WorkerW" | "SHELLDLL_DefView" | "SysListView32"
-        )
     }
 }
 

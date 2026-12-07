@@ -4,6 +4,7 @@
 //! 因而弹出的始终是系统自带菜单。DeskAura 自定义菜单只绑定盒子内的元素。
 
 use crate::models::HitRect;
+use crate::util::now_ms;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -51,13 +52,6 @@ static MENU_X: AtomicI32 = AtomicI32::new(0);
 static MENU_Y: AtomicI32 = AtomicI32::new(0);
 static MENU_W: AtomicI32 = AtomicI32::new(0);
 static MENU_H: AtomicI32 = AtomicI32::new(0);
-
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
 
 fn refresh_geometry(win: &WebviewWindow) {
     if let Ok(raw) = win.hwnd() {
@@ -244,6 +238,7 @@ pub fn spawn_mouse_layer(
         let mut last_geom_refresh = Instant::now();
         let mut last_beat_check = Instant::now();
         let mut last_seen_beat = HOOK_BEAT.load(Ordering::Relaxed);
+        let mut last_cursor = POINT::default();
 
         loop {
             let event = rx.recv_timeout(Duration::from_millis(300));
@@ -253,21 +248,29 @@ pub fn spawn_mouse_layer(
                 refresh_geometry(&wwin);
             }
 
-            // 看门狗：2 秒内钩子没有任何事件、但光标确实动过 -> 钩子被系统摘除，
-            // 改用本线程轮询兜底，避免窗口卡在非穿透态导致整个桌面点不动。
+            // 看门狗：每 2 秒核对一次钩子心跳。只有「钩子没有任何事件、但光标确实动过」
+            // 才判定钩子被系统摘除，切到本线程轮询兜底；光标静止时钩子本来就没事件，
+            // 不能据此误判。心跳恢复后自动退出兜底（钩子被重新装回时不再重复计算）。
+            let mut pt = POINT::default();
+            let got = unsafe { GetCursorPos(&mut pt) }.is_ok();
             if last_beat_check.elapsed() >= Duration::from_secs(2) {
                 last_beat_check = Instant::now();
                 let beat = HOOK_BEAT.load(Ordering::Relaxed);
-                let mut pt = POINT::default();
-                let got = unsafe { GetCursorPos(&mut pt) }.is_ok();
-                if beat == last_seen_beat && got {
+                let cursor_moved = got && (pt.x != last_cursor.x || pt.y != last_cursor.y);
+                if beat != last_seen_beat {
+                    FALLBACK_POLL.store(false, Ordering::SeqCst);
+                } else if cursor_moved {
                     FALLBACK_POLL.store(true, Ordering::SeqCst);
                 }
                 last_seen_beat = beat;
-                if FALLBACK_POLL.load(Ordering::SeqCst) && got {
-                    if let Some(ctx) = MOUSE_CTX.get() {
-                        handle_move(ctx, &pt);
-                    }
+            }
+            if got {
+                last_cursor = pt;
+            }
+            // 兜底期间每一轮（≤300ms）都重算穿透，否则鼠标不穿透会卡上最多 2 秒
+            if FALLBACK_POLL.load(Ordering::SeqCst) && got {
+                if let Some(ctx) = MOUSE_CTX.get() {
+                    handle_move(ctx, &pt);
                 }
             }
 

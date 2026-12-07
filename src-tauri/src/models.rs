@@ -56,6 +56,8 @@ pub struct AppState {
     pub watched_paths: Mutex<Vec<PathBuf>>,
     pub desktop_icons_hidden: Arc<AtomicBool>,
     pub auto_organize: Arc<AtomicBool>,
+    /// 弹窗打开期间主窗口被临时置顶；此时贴底校准必须让路，否则弹窗会被前台窗口盖住
+    pub modal_foreground: Arc<AtomicBool>,
 }
 
 #[derive(Serialize, Clone, Debug)]

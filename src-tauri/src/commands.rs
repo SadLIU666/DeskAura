@@ -24,11 +24,11 @@ use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ,
 };
 use windows::Win32::UI::Shell::{
-    FileOpenDialog, IFileOpenDialog, SHFileOperationW, ShellExecuteW, FOF_ALLOWUNDO,
+    FileOpenDialog, IFileOpenDialog, SHFileOperationW, FOF_ALLOWUNDO,
     FOF_NOCONFIRMATION, FOF_SILENT, FOS_PICKFOLDERS, FO_DELETE, SHFILEOPSTRUCTW,
     SIGDN_FILESYSPATH,
 };
-use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SW_SHOWNORMAL};
+use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
 fn file_modified(path: &Path) -> u64 {
     fs::metadata(path)
@@ -60,7 +60,8 @@ pub fn set_peek_mode(window: tauri::WebviewWindow, peek: bool, state: State<AppS
 /// 复用 peek 的窗口样式切换，但不碰 peek 状态机（is_peeking 原子量与命中区），
 /// 关闭弹窗时由前端传 enable=false 还原贴底。
 #[tauri::command]
-pub fn set_modal_foreground(window: tauri::WebviewWindow, enable: bool) {
+pub fn set_modal_foreground(window: tauri::WebviewWindow, enable: bool, state: State<AppState>) {
+    state.modal_foreground.store(enable, Ordering::SeqCst);
     if let Ok(raw_hwnd) = window.hwnd() {
         set_window_peek_mode(HWND(raw_hwnd.0), enable);
     }
@@ -247,21 +248,11 @@ pub fn create_new_file_folder(base_dir: String, kind: String) -> Result<String, 
     };
     let folder = ensure_bundle_folder(&root)?;
     let target = if kind == "file" {
-        let mut f = folder.join("新建文本文档.txt");
-        let mut i = 2;
-        while f.exists() {
-            f = folder.join(format!("新建文本文档 ({}).txt", i));
-            i += 1;
-        }
+        let f = crate::util::unique_path(&folder, "新建文本文档.txt");
         fs::write(&f, "").map_err(|e| e.to_string())?;
         f
     } else {
-        let mut sub = folder.join("新建文件夹");
-        let mut i = 2;
-        while sub.exists() {
-            sub = folder.join(format!("新建文件夹 ({})", i));
-            i += 1;
-        }
+        let sub = crate::util::unique_path(&folder, "新建文件夹");
         fs::create_dir_all(&sub).map_err(|e| e.to_string())?;
         sub
     };
@@ -287,15 +278,7 @@ pub fn create_desktop_item(kind: String, in_bundle: bool) -> Result<String, Stri
         other => return Err(format!("未知的新建类型：{}", other)),
     };
 
-    let mut target = root.join(format!("{}{}", base, ext));
-    let mut i = 2;
-    while target.exists() {
-        target = root.join(format!("{} ({}){}", base, i, ext));
-        i += 1;
-        if i > 999 {
-            return Err("同名文件过多，请手动清理".into());
-        }
-    }
+    let target = crate::util::unique_path(&root, &format!("{}{}", base, ext));
 
     if ext.is_empty() {
         fs::create_dir_all(&target).map_err(|e| e.to_string())?;
@@ -328,7 +311,7 @@ pub fn uninstall_available() -> bool {
 pub fn uninstall_app(app: tauri::AppHandle) -> Result<(), String> {
     let Some(uninstaller) = find_uninstaller() else {
         // 便携版或 MSI 安装没有自带卸载器，退回系统「应用和功能」面板
-        let _ = shell_execute("ms-settings:appsfeatures", "open");
+        let _ = crate::file_actions::shell_exec("open", "ms-settings:appsfeatures", "");
         return Err("当前安装方式没有自带卸载程序，已打开系统「应用和功能」".into());
     };
 
@@ -574,7 +557,7 @@ pub fn get_folder_items(folder_path: String, state: State<AppState>) -> Vec<Desk
 }
 
 #[tauri::command]
-pub fn move_item_to_folder(src_path: String, target_dir: String) -> Result<String, String> {
+pub async fn move_item_to_folder(src_path: String, target_dir: String) -> Result<String, String> {
     let src = Path::new(&src_path);
     let target = Path::new(&target_dir);
     if !target.is_dir() {
@@ -624,11 +607,8 @@ pub fn rename_item(src_path: String, new_name: String) -> Result<String, String>
 }
 
 #[tauri::command]
-pub fn trash_item(path: String) -> Result<(), String> {
-    let norm = path.replace('/', "\\");
-    let mut wide: Vec<u16> = norm.encode_utf16().collect();
-    wide.push(0);
-    wide.push(0);
+pub async fn trash_item(path: String) -> Result<(), String> {
+    let wide = crate::file_actions::double_null(&[path.replace('/', "\\")]);
     unsafe {
         let mut op = SHFILEOPSTRUCTW {
             hwnd: HWND::default(),
@@ -648,46 +628,14 @@ pub fn trash_item(path: String) -> Result<(), String> {
     Ok(())
 }
 
-fn shell_execute(path: &str, verb: &str) -> Result<(), String> {
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-    }
-    let wide_path: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
-    let wide_verb: Vec<u16> = verb.encode_utf16().chain(std::iter::once(0)).collect();
-    let result = unsafe {
-        ShellExecuteW(
-            HWND::default(),
-            PCWSTR(wide_verb.as_ptr()),
-            PCWSTR(wide_path.as_ptr()),
-            PCWSTR::null(),
-            PCWSTR::null(),
-            SW_SHOWNORMAL,
-        )
-    };
-    if (result.0 as isize) <= 32 {
-        let code = result.0 as isize;
-        let hint = match code {
-            2 => "文件不存在",
-            3 => "路径不存在",
-            5 => "拒绝访问（可能需要管理员权限）",
-            11 => "文件格式无效",
-            26 => "文件被其它程序独占占用",
-            31 => "系统没有为该类型登记此操作",
-            _ => "系统拒绝执行",
-        };
-        return Err(format!("{}：{}（错误码 {}）", hint, path, code));
-    }
-    Ok(())
-}
-
 #[tauri::command]
 pub fn open_as_admin(path: String) -> Result<(), String> {
-    shell_execute(&path, "runas")
+    crate::file_actions::shell_exec("runas", &path, "")
 }
 
 #[tauri::command]
 pub fn open_item(path: String) -> Result<(), String> {
-    shell_execute(&path, "open")
+    crate::file_actions::shell_exec("open", &path, "")
 }
 
 #[tauri::command]
@@ -715,27 +663,17 @@ pub fn export_config_json(json_str: String) -> Result<String, String> {
     Ok(p_str)
 }
 
-#[tauri::command]
-pub fn import_config_json() -> Option<String> {
+/// 系统文件选择对话框，返回所选条目的文件系统路径。
+/// folders_only 为 true 时只能选文件夹。同步阻塞到用户关闭对话框为止，
+/// 因此只能从 async 命令里调用，否则对话框期间整个应用没有响应。
+fn pick_path_with_dialog(folders_only: bool) -> Option<String> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL).ok()?;
-        dialog.Show(None).ok()?;
-        let item = dialog.GetResult().ok()?;
-        let pwstr = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
-        let path_str = pwstr.to_string().ok()?;
-        CoTaskMemFree(Some(pwstr.0 as *const c_void));
-        fs::read_to_string(path_str).ok()
-    }
-}
-
-#[tauri::command]
-pub fn pick_folder() -> Option<String> {
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL).ok()?;
-        let opts = dialog.GetOptions().ok()?;
-        dialog.SetOptions(opts | FOS_PICKFOLDERS).ok()?;
+        if folders_only {
+            let opts = dialog.GetOptions().ok()?;
+            dialog.SetOptions(opts | FOS_PICKFOLDERS).ok()?;
+        }
         dialog.Show(None).ok()?;
         let item = dialog.GetResult().ok()?;
         let pwstr = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
@@ -743,6 +681,17 @@ pub fn pick_folder() -> Option<String> {
         CoTaskMemFree(Some(pwstr.0 as *const c_void));
         path_str
     }
+}
+
+#[tauri::command]
+pub async fn import_config_json() -> Option<String> {
+    let path_str = pick_path_with_dialog(false)?;
+    fs::read_to_string(path_str).ok()
+}
+
+#[tauri::command]
+pub async fn pick_folder() -> Option<String> {
+    pick_path_with_dialog(true)
 }
 
 #[tauri::command]
@@ -781,12 +730,7 @@ pub fn save_note_to_bundle(title: String, content: String) -> Result<String, Str
     } else {
         safe_title.trim().to_string()
     };
-    let mut file = folder.join(format!("{}.md", stem));
-    let mut idx = 2;
-    while file.exists() {
-        file = folder.join(format!("{} ({}).md", stem, idx));
-        idx += 1;
-    }
+    let file = crate::util::unique_path(&folder, &format!("{}.md", stem));
     fs::write(&file, content).map_err(|e| e.to_string())?;
     Ok(file.to_string_lossy().to_string())
 }

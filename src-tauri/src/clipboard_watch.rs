@@ -1,3 +1,4 @@
+use crate::util::now_ms;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -92,13 +93,6 @@ fn read_clipboard_unicode_text() -> Option<String> {
     }
 }
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
-
 /// 剪贴板图片缓存目录（config/DeskAura/clip_images），失败返回 None
 fn clip_images_dir() -> Option<PathBuf> {
     let dir = dirs::config_dir()?.join("DeskAura").join("clip_images");
@@ -120,7 +114,7 @@ fn cleanup_clip_images(dir: &PathBuf) {
     if files.len() <= CLIP_IMAGE_KEEP {
         return;
     }
-    files.sort_by(|a, b| b.1.cmp(&a.1));
+    files.sort_by_key(|a| std::cmp::Reverse(a.1));
     for (path, _) in files.iter().skip(CLIP_IMAGE_KEEP) {
         let _ = fs::remove_file(path);
     }
@@ -198,7 +192,7 @@ fn dib_to_png(buf: &[u8]) -> Option<Vec<u8>> {
         let clr_used = le_u32(32) as usize;
         pixel_off += if clr_used > 0 { clr_used * 4 } else { (1 << bpp) * 4 };
     }
-    let stride = ((width * bpp + 31) / 32) * 4;
+    let stride = (width * bpp).div_ceil(32) * 4;
     if pixel_off + stride * height > buf.len() {
         return None;
     }
@@ -252,7 +246,7 @@ mod tests {
             dib.extend_from_slice(&[0, 0, 20, 0]);
         }
         let png = dib_to_png(&dib).expect("32bpp DIB 应能解析");
-        let mut decoder = png::Decoder::new(std::io::Cursor::new(png));
+        let decoder = png::Decoder::new(std::io::Cursor::new(png));
         let mut reader = decoder.read_info().unwrap();
         let mut out = vec![0u8; reader.output_buffer_size()];
         let frame = reader.next_frame(&mut out).unwrap();

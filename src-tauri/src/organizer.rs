@@ -21,12 +21,27 @@ const SAFETY_SCAN_INTERVAL: Duration = Duration::from_secs(10);
 /// z 序校准 / 分辨率检测周期
 const CALIBRATION_INTERVAL: Duration = Duration::from_secs(3);
 
+/// 公共桌面（所有用户共享的那一个）。必须问系统要，不能写死
+/// `C:\Users\Public\Desktop`：系统盘不是 C、或该目录被重定向时写死的路径会扫不到。
+fn public_desktop_dir() -> Option<PathBuf> {
+    use windows::Win32::UI::Shell::{SHGetKnownFolderPath, FOLDERID_PublicDesktop, KF_FLAG_DEFAULT};
+    unsafe {
+        let pwz = SHGetKnownFolderPath(&FOLDERID_PublicDesktop, KF_FLAG_DEFAULT, None).ok()?;
+        let path = pwz.to_string().ok();
+        windows::Win32::System::Com::CoTaskMemFree(Some(pwz.0 as *mut _));
+        path.map(PathBuf::from)
+    }
+}
+
 pub fn desktop_scan_paths() -> Vec<PathBuf> {
     let mut paths = Vec::new();
     if let Some(p) = dirs::desktop_dir() {
         paths.push(p);
     }
-    let public = PathBuf::from(r"C:\Users\Public\Desktop");
+    // 已知文件夹接口不可用时才退回惯例路径
+    let public = public_desktop_dir()
+        .filter(|p| p.is_dir())
+        .unwrap_or_else(|| PathBuf::from(r"C:\Users\Public\Desktop"));
     if !paths.contains(&public) {
         paths.push(public);
     }
@@ -74,18 +89,8 @@ pub fn ensure_bundle_folder(root: &Path) -> Result<PathBuf, String> {
 pub fn move_new_item_into_bundle(src: &Path, root: &Path) -> Result<PathBuf, String> {
     let folder = ensure_bundle_folder(root)?;
     let file_name = src.file_name().ok_or("无效文件名")?;
-    let mut dest = folder.join(file_name);
-    let mut idx = 2;
-    while dest.exists() {
-        let p = Path::new(file_name);
-        let stem = p.file_stem().unwrap_or_default().to_string_lossy();
-        let renamed = match p.extension() {
-            Some(ext) => format!("{} ({}).{}", stem, idx, ext.to_string_lossy()),
-            None => format!("{} ({})", stem, idx),
-        };
-        dest = folder.join(renamed);
-        idx += 1;
-    }
+    let name = file_name.to_string_lossy();
+    let dest = crate::util::unique_path(&folder, &name);
     if fs::rename(src, &dest).is_ok() {
         return Ok(dest);
     }
@@ -168,7 +173,11 @@ pub fn spawn_auto_organizer(
                     if let Ok(raw) = win.hwnd() {
                         ensure_desktop_layer_zorder(
                             HWND(raw.0),
-                            peeking.load(Ordering::SeqCst),
+                            peeking.load(Ordering::SeqCst)
+                                || app
+                                    .state::<crate::models::AppState>()
+                                    .modal_foreground
+                                    .load(Ordering::SeqCst),
                         );
                     }
                 }

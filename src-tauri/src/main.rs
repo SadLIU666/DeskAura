@@ -10,6 +10,8 @@ mod models;
 mod mouse_hook;
 mod organizer;
 mod shortcut;
+mod single_instance;
+mod util;
 
 use crate::desktop::{
     apply_virtual_screen_bounds, configure_desktop_layer, persist_icons_hidden_flag,
@@ -23,8 +25,9 @@ use crate::clipboard_watch::spawn_clipboard_listener;
 use crate::organizer::spawn_auto_organizer;
 use notify::{RecommendedWatcher, Watcher};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, RunEvent, WindowEvent};
@@ -78,6 +81,8 @@ fn main() {
             if let Ok(valid) = h {
                 let _ = CloseHandle(valid);
             }
+            // 不静默退出：让已在运行的那个实例把设置窗口亮出来
+            single_instance::signal_running_instance();
             return;
         }
         h.ok()
@@ -115,12 +120,16 @@ fn main() {
             watched_paths: Mutex::new(Vec::new()),
             desktop_icons_hidden: Arc::clone(&hidden_for_auto),
             auto_organize: Arc::clone(&auto_enabled),
+            modal_foreground: Arc::new(AtomicBool::new(false)),
         })
         .setup(move |app| {
             let window = app.get_webview_window("main").unwrap();
             let preview = is_preview_mode();
 
             if !preview {
+                // 后续实例启动时通过命名管道送来激活信号，在这里把设置窗口亮出来
+                single_instance::spawn_activation_listener(app.handle().clone());
+
                 // 启动时把桌面快捷方式图标显式绑定到当前 exe，并刷新 Shell 图标缓存。
                 // 放在独立线程里做，COM 初始化不会干扰主线程，失败也不阻塞启动。
                 std::thread::spawn(|| {
@@ -165,7 +174,17 @@ fn main() {
             }
 
             let app_handle_fs = app.handle().clone();
-            let last_emit = Arc::new(Mutex::new(Instant::now() - Duration::from_secs(5)));
+            let (fs_tx, fs_rx) = mpsc::channel::<()>();
+            // 文件系统通知用「尾部触发」：等事件流静默 320ms 后才发一次 fs-changed。
+            // 不能用固定节流 —— 下载/保存的收尾动作（.crdownload 改名、写入完成）往往
+            // 紧跟在第一个事件之后几百毫秒内，节流会把这最后一次丢掉，界面就停在旧状态。
+            std::thread::spawn(move || loop {
+                if fs_rx.recv().is_err() {
+                    return;
+                }
+                while fs_rx.recv_timeout(Duration::from_millis(320)).is_ok() {}
+                let _ = app_handle_fs.emit("fs-changed", ());
+            });
             if let Ok(watcher) = RecommendedWatcher::new(
                 move |res: notify::Result<notify::Event>| {
                     if let Ok(ev) = res {
@@ -175,14 +194,9 @@ fn main() {
                                 .map(|n| !n.eq_ignore_ascii_case("desktop.ini") && !n.starts_with('.'))
                                 .unwrap_or(true)
                         });
-                        if !relevant {
-                            return;
-                        }
-                        if let Ok(mut guard) = last_emit.lock() {
-                            if guard.elapsed() > Duration::from_millis(450) {
-                                *guard = Instant::now();
-                                let _ = app_handle_fs.emit("fs-changed", ());
-                            }
+                        if relevant {
+                            // 只记账不通知：由下方线程在事件流静默后统一发一次
+                            let _ = fs_tx.send(());
                         }
                     }
                 },

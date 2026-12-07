@@ -1,6 +1,6 @@
 [package]
 name = "deskaura"
-version = "0.7.13"
+version = "0.7.14"
 edition = "2021"
 
 [build-dependencies]
@@ -30,6 +30,8 @@ features = [
     "Win32_System_Threading",
     "Win32_System_Registry",
     "Win32_Storage_FileSystem",
+    "Win32_System_Pipes",
+    "Win32_System_IO",
     "Win32_Security",
     "Win32_UI_Shell",
     "Win32_UI_Shell_Common",

@@ -11,7 +11,7 @@ use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 use windows::core::{w, PCWSTR};
-use windows::Win32::Foundation::{BOOL, HANDLE, HGLOBAL, HWND, LPARAM};
+use windows::Win32::Foundation::{BOOL, GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM};
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
@@ -81,15 +81,28 @@ pub fn write_file_drop(paths: &[String], cut: bool) -> Result<usize, String> {
     let total = header + list_bytes;
 
     unsafe {
-        // 先拿到剪贴板所有权，再做内存分配，失败路径不会留下未释放的句柄
-        if OpenClipboard(HWND::default()).is_err() {
-            return Err("系统剪贴板被其它程序占用，请重试".into());
-        }
-
+        // 两块内存都先分配、填好，最后才打开剪贴板：打开剪贴板之前的任何失败
+        // 都只涉及本进程内存，不会出现「剪贴板已打开却提前返回」而把系统剪贴板一直占住
         let hdrop = alloc_global(total)?;
+        let heffect = match alloc_global(4) {
+            Ok(h) => h,
+            Err(e) => {
+                let _ = GlobalFree(hdrop);
+                return Err(e);
+            }
+        };
+
         let base = GlobalLock(hdrop) as *mut u8;
-        if base.is_null() {
-            let _ = CloseClipboard();
+        let ep = GlobalLock(heffect) as *mut u32;
+        if base.is_null() || ep.is_null() {
+            if !base.is_null() {
+                let _ = GlobalUnlock(hdrop);
+            }
+            if !ep.is_null() {
+                let _ = GlobalUnlock(heffect);
+            }
+            let _ = GlobalFree(hdrop);
+            let _ = GlobalFree(heffect);
             return Err("无法锁定剪贴板内存".into());
         }
         let df = DropFiles {
@@ -101,32 +114,33 @@ pub fn write_file_drop(paths: &[String], cut: bool) -> Result<usize, String> {
         };
         std::ptr::copy_nonoverlapping(&df as *const _ as *const u8, base, header);
         std::ptr::copy_nonoverlapping(list.as_ptr() as *const u8, base.add(header), list_bytes);
-        let _ = GlobalUnlock(hdrop);
-
-        let heffect = alloc_global(4)?;
-        let ep = GlobalLock(heffect) as *mut u32;
-        if ep.is_null() {
-            let _ = CloseClipboard();
-            return Err("无法锁定剪贴板内存".into());
-        }
         *ep = if cut { DROPEFFECT_MOVE } else { DROPEFFECT_COPY };
+        let _ = GlobalUnlock(hdrop);
         let _ = GlobalUnlock(heffect);
+
+        if OpenClipboard(HWND::default()).is_err() {
+            let _ = GlobalFree(hdrop);
+            let _ = GlobalFree(heffect);
+            return Err("系统剪贴板被其它程序占用，请重试".into());
+        }
 
         let _ = EmptyClipboard();
         let ok_main = SetClipboardData(CF_HDROP_U32, HANDLE(hdrop.0)).is_ok();
         let fmt = RegisterClipboardFormatW(w!("Preferred DropEffect"));
-        let mut ok_effect = true;
-        if fmt != 0 {
-            ok_effect = SetClipboardData(fmt, HANDLE(heffect.0)).is_ok();
-        }
+        let ok_effect = fmt != 0 && SetClipboardData(fmt, HANDLE(heffect.0)).is_ok();
         let _ = CloseClipboard();
 
+        // 写入成功后内存归系统所有；失败时要自己释放，否则每次失败都泄漏一块
+        if !ok_main {
+            let _ = GlobalFree(hdrop);
+        }
+        if !ok_effect {
+            let _ = GlobalFree(heffect);
+        }
         if !ok_main {
             return Err("写入文件剪贴板失败".into());
         }
-        if !ok_effect {
-            // 退化为普通复制，仍然可用，不向用户报错
-        }
+        // DropEffect 写入失败时退化为普通复制，仍然可用，不向用户报错
     }
     Ok(paths.len())
 }
@@ -194,7 +208,7 @@ pub fn read_file_drop() -> Result<ClipboardFiles, String> {
     Ok(ClipboardFiles { paths, cut })
 }
 
-fn double_null(paths: &[String]) -> Vec<u16> {
+pub(crate) fn double_null(paths: &[String]) -> Vec<u16> {
     let mut v: Vec<u16> = Vec::new();
     for p in paths {
         v.extend(p.replace('/', "\\").encode_utf16());
@@ -242,11 +256,10 @@ fn clear_clipboard() {
 /// ShellExecuteW 返回值 <= 32 时的中文说明，避免前端只看到「操作失败」却说不出原因
 fn shell_error_text(code: isize) -> &'static str {
     match code {
-        0 => "系统内存不足",
+        0 | 8 => "系统内存不足",
         2 => "文件不存在",
         3 => "路径不存在",
         5 => "拒绝访问（可能需要管理员权限）",
-        8 => "系统内存不足",
         11 => "文件格式无效",
         26 => "文件被其它程序独占占用",
         27 => "文件关联不完整",
@@ -259,7 +272,8 @@ fn shell_error_text(code: isize) -> &'static str {
     }
 }
 
-fn shell_exec(verb: &str, file: &str, params: &str) -> Result<(), String> {
+/// 全应用唯一的 ShellExecuteW 入口（打开 / runas / print / 协议）。失败信息带上目标路径。
+pub(crate) fn shell_exec(verb: &str, file: &str, params: &str) -> Result<(), String> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let wv = wide_z(verb);
@@ -284,45 +298,54 @@ fn shell_exec(verb: &str, file: &str, params: &str) -> Result<(), String> {
         );
         let code = ret.0 as isize;
         if code <= 32 {
-            return Err(format!("{}（错误码 {}）", shell_error_text(code), code));
+            return Err(format!(
+                "{}：{}（错误码 {}）",
+                shell_error_text(code),
+                file,
+                code
+            ));
         }
         Ok(())
     }
 }
 
-/// 数一下本进程里现存的对话框窗口（类名 #32770）。
+/// 列出本进程现存的对话框窗口（类名 #32770）及其标题。
 /// 属性页可能创建在调用线程上，需要给消息泵一个退出条件。
-unsafe fn own_process_dialog_count() -> i32 {
+unsafe fn own_process_dialogs() -> Vec<(HWND, String)> {
     use windows::Win32::System::Threading::GetCurrentProcessId;
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetClassNameW, GetWindowThreadProcessId,
+        EnumWindows, GetClassNameW, GetWindowTextLengthW, GetWindowTextW,
+        GetWindowThreadProcessId,
     };
 
     struct Ctx {
         pid: u32,
-        found: i32,
+        hits: Vec<(HWND, String)>,
     }
 
     unsafe extern "system" fn cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
         let ctx = unsafe { &mut *(lparam.0 as *mut Ctx) };
         let mut cls = [0u16; 64];
         let n = unsafe { GetClassNameW(hwnd, &mut cls) };
-        if n > 0 {
-            let name = String::from_utf16_lossy(&cls[..n as usize]);
-            if name == "#32770" {
-                let mut pid = 0u32;
-                unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
-                if pid == ctx.pid {
-                    ctx.found += 1;
-                }
+        if n > 0 && String::from_utf16_lossy(&cls[..n as usize]) == "#32770" {
+            let mut pid = 0u32;
+            unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+            if pid == ctx.pid {
+                let len = unsafe { GetWindowTextLengthW(hwnd) }.max(0) as usize;
+                let mut buf = vec![0u16; len + 1];
+                let got = unsafe { GetWindowTextW(hwnd, &mut buf) }.max(0) as usize;
+                ctx.hits.push((hwnd, String::from_utf16_lossy(&buf[..got])));
             }
         }
         BOOL(1)
     }
 
-    let mut ctx = Ctx { pid: GetCurrentProcessId(), found: 0 };
+    let mut ctx = Ctx {
+        pid: unsafe { GetCurrentProcessId() },
+        hits: Vec::new(),
+    };
     let _ = EnumWindows(Some(cb), LPARAM(&mut ctx as *mut _ as isize));
-    ctx.found
+    ctx.hits
 }
 
 /// 抽干一次线程消息队列，避免属性页创建在本线程时假死
@@ -351,7 +374,11 @@ pub fn get_clipboard_files() -> Result<ClipboardFiles, String> {
 
 /// target_dir 为空时粘贴到当前用户的桌面目录
 #[tauri::command]
-pub fn paste_clipboard_files(target_dir: Option<String>) -> Result<usize, String> {
+pub async fn paste_clipboard_files(target_dir: Option<String>) -> Result<usize, String> {
+    paste_files_impl(target_dir)
+}
+
+fn paste_files_impl(target_dir: Option<String>) -> Result<usize, String> {
     let clip = read_file_drop()?;
     if clip.paths.is_empty() {
         return Err("剪贴板里没有文件，请先复制或剪切".into());
@@ -417,7 +444,7 @@ pub fn show_item_properties(path: String) -> Result<(), String> {
                 let mut seen = false;
                 loop {
                     pump_once();
-                    if own_process_dialog_count() > 0 {
+                    if !own_process_dialogs().is_empty() {
                         seen = true;
                     } else if seen || start.elapsed() > std::time::Duration::from_secs(8) {
                         break;
@@ -470,9 +497,10 @@ pub fn set_desktop_wallpaper(path: String) -> Result<(), String> {
     Ok(())
 }
 
-/// 用系统自带的 bsdtar 解压 zip 到同目录下的同名文件夹（不弹控制台窗口）
+/// 用系统自带的 bsdtar 解压 zip 到同目录下的同名文件夹（不弹控制台窗口）。
+/// 必须是 async：同步命令跑在主线程，解压大包期间托盘和两个窗口都会卡住。
 #[tauri::command]
-pub fn extract_archive(path: String) -> Result<String, String> {
+pub async fn extract_archive(path: String) -> Result<String, String> {
     let src = PathBuf::from(&path);
     if !src.is_file() {
         return Err("压缩包不存在".into());
@@ -482,15 +510,7 @@ pub fn extract_archive(path: String) -> Result<String, String> {
         .file_stem()
         .and_then(|s| s.to_str())
         .ok_or("无法解析压缩包名称")?;
-    let mut dest = parent.join(stem);
-    let mut n = 2;
-    while dest.exists() {
-        dest = parent.join(format!("{} ({})", stem, n));
-        n += 1;
-        if n > 99 {
-            return Err("同名文件夹太多，请手动指定位置".into());
-        }
-    }
+    let dest = crate::util::unique_path(parent, stem);
     fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
     let dest_str = dest.to_string_lossy().to_string();
     let out = Command::new("tar.exe")
@@ -571,7 +591,7 @@ mod tests {
         let src_file = src_dir.join("probe.txt");
         fs::write(&src_file, b"deskaura clipboard probe").expect("无法创建测试文件");
         assert!(write_file_drop(&[src_file.to_string_lossy().to_string()], false).is_ok());
-        let pasted = paste_clipboard_files(Some(dst_dir.to_string_lossy().to_string()))
+        let pasted = paste_files_impl(Some(dst_dir.to_string_lossy().to_string()))
             .expect("粘贴命令失败");
         assert_eq!(pasted, 1);
         assert!(dst_dir.join("probe.txt").exists(), "粘贴后目标文件不存在");
@@ -591,34 +611,7 @@ mod tests {
     #[ignore = "需要真实桌面环境（系统剪贴板 / Shell 属性对话框），本地手动验证"]
     fn properties_dialog_opens() {
         use windows::Win32::Foundation::WPARAM;
-        use windows::Win32::System::Threading::GetCurrentProcessId;
-        use windows::Win32::UI::WindowsAndMessaging::{
-            EnumWindows, GetClassNameW, GetWindowTextLengthW, GetWindowTextW,
-            GetWindowThreadProcessId, PostMessageW, WM_CLOSE,
-        };
-
-        struct Ctx {
-            pid: u32,
-            hits: Vec<(HWND, String)>,
-        }
-
-        unsafe extern "system" fn cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
-            let ctx = unsafe { &mut *(lparam.0 as *mut Ctx) };
-            let mut cls = [0u16; 64];
-            let n = unsafe { GetClassNameW(hwnd, &mut cls) };
-            if n > 0 && String::from_utf16_lossy(&cls[..n as usize]) == "#32770" {
-                let mut pid = 0u32;
-                unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
-                if pid == ctx.pid {
-                    let len = unsafe { GetWindowTextLengthW(hwnd) }.max(0) as usize;
-                    let mut buf = vec![0u16; len + 1];
-                    let got = unsafe { GetWindowTextW(hwnd, &mut buf) }.max(0) as usize;
-                    ctx.hits.push((hwnd, String::from_utf16_lossy(&buf[..got])));
-                }
-            }
-            BOOL(1)
-        }
-
+        use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
         let dir = std::env::temp_dir().join(format!("deskaura_props_probe_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
@@ -642,11 +635,7 @@ mod tests {
             let mut found: Option<(HWND, String)> = None;
             for _ in 0..40 {
                 std::thread::sleep(std::time::Duration::from_millis(100));
-                let mut ctx = Ctx { pid: unsafe { GetCurrentProcessId() }, hits: Vec::new() };
-                unsafe {
-                    let _ = EnumWindows(Some(cb), LPARAM(&mut ctx as *mut _ as isize));
-                }
-                if let Some(h) = ctx.hits.into_iter().next() {
+                if let Some(h) = unsafe { own_process_dialogs() }.into_iter().next() {
                     found = Some(h);
                     break;
                 }
