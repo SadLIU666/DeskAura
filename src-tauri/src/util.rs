@@ -1,5 +1,6 @@
-//! 跨模块共用的小工具：时间戳、同目录内的唯一文件名。
+//! 跨模块共用的小工具：时间戳、唯一文件名、隐藏/系统属性判断。
 
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -9,6 +10,37 @@ pub fn now_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
+}
+
+/// 与资源管理器默认视图保持一致：带「隐藏」或「系统」属性的条目不展示、也不自动归类。
+/// 典型例子是目录里的 `desktop.ini` 和程序偷偷放在桌面的 `.ico` —— 资源管理器看不见，
+/// DeskAura 之前只看文件名，于是多出一个用户点不到的幽灵图标。
+pub fn hidden_or_system_from_attrs(attrs: u32) -> bool {
+    const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
+    const FILE_ATTRIBUTE_SYSTEM: u32 = 0x4;
+    attrs & FILE_ATTRIBUTE_HIDDEN != 0 || attrs & FILE_ATTRIBUTE_SYSTEM != 0
+}
+
+/// 按已取到的元数据判断（扫描目录时避免多一次 stat）
+pub fn metadata_is_hidden(md: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        hidden_or_system_from_attrs(md.file_attributes())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = md;
+        false
+    }
+}
+
+/// 按路径判断（读不到元数据时按「不隐藏」处理，宁可多显示也不静默丢文件）
+pub fn is_hidden_or_system(path: &Path) -> bool {
+    match fs::metadata(path) {
+        Ok(md) => metadata_is_hidden(&md),
+        Err(_) => false,
+    }
 }
 
 /// 在 `dir` 里给 `file_name` 找一个不存在的路径：原名可用就直接用，
@@ -67,5 +99,35 @@ mod tests {
         // 2025-01-01 之后，且不超过当前时刻 1 天（防单位写错）
         assert!(secs > 1_735_689_600);
         assert!(secs < SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() + 86_400);
+    }
+
+    #[test]
+    fn hidden_flag_only_covers_hidden_and_system() {
+        assert!(hidden_or_system_from_attrs(0x2)); // Hidden
+        assert!(hidden_or_system_from_attrs(0x4)); // System
+        assert!(hidden_or_system_from_attrs(0x6)); // 两者都有
+        assert!(!hidden_or_system_from_attrs(0x20)); // Archive（普通文件）
+        assert!(!hidden_or_system_from_attrs(0x10)); // Directory
+        assert!(!hidden_or_system_from_attrs(0x0));
+    }
+
+    #[test]
+    fn reads_the_attribute_from_the_real_file() {
+        use windows::core::HSTRING;
+        use windows::Win32::Storage::FileSystem::{
+            SetFileAttributesW, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL,
+        };
+
+        let dir = probe_dir("attr");
+        let f = dir.join("zcode.ico");
+        std::fs::write(&f, b"x").unwrap();
+        assert!(!is_hidden_or_system(&f), "刚写的普通文件不应算隐藏");
+
+        let h = HSTRING::from(f.as_path());
+        unsafe { SetFileAttributesW(&h, FILE_ATTRIBUTE_HIDDEN).unwrap() };
+        assert!(is_hidden_or_system(&f), "打上 Hidden 属性后应识别出来（与资源管理器同款判断）");
+
+        unsafe { SetFileAttributesW(&h, FILE_ATTRIBUTE_NORMAL).unwrap() };
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

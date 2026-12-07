@@ -532,6 +532,13 @@ fn scan_directories(dirs_to_scan: Vec<PathBuf>, state: &State<AppState>) -> Vec<
                     continue;
                 }
 
+                // 与资源管理器默认视图一致：隐藏 / 系统属性的条目不显示。
+                // 只看文件名会漏掉程序偷偷放在桌面的 .ico（带 Hidden+System），
+                // 用户看到的就是一个资源管理器里根本不存在、也点不到的幽灵图标
+                if entry.metadata().map(|md| crate::util::metadata_is_hidden(&md)).unwrap_or(false) {
+                    continue;
+                }
+
                 let ext = path
                     .extension()
                     .map(|e| e.to_string_lossy().to_lowercase())
@@ -704,9 +711,26 @@ pub fn rename_item(src_path: String, new_name: String) -> Result<String, String>
     Ok(dest.to_string_lossy().to_string())
 }
 
+/// SHFileOperationW 的返回码翻译成可操作的建议（错误码原样附上，方便进一步排查）
+fn file_op_error_text(code: i32) -> &'static str {
+    match code {
+        2 => "文件已不存在，可能被其它程序移动或删除",
+        3 => "路径不存在",
+        5 => "拒绝访问：公共桌面的快捷方式等系统位置需要管理员权限",
+        32 => "文件正被其它程序占用",
+        33 => "文件被锁定（正被其它程序独占）",
+        80 => "目标已存在同名项",
+        124 => "操作被取消（可能被安全软件或系统弹窗拦截）",
+        1223 => "操作被取消（没有界面的取消，常见于安全软件拦截）",
+        -2147418113 => "系统内部错误：该盘的回收站可能被禁用或已损坏",
+        _ => "系统拒绝执行",
+    }
+}
+
 #[tauri::command]
 pub async fn trash_item(path: String) -> Result<(), String> {
-    let wide = crate::file_actions::double_null(&[path.replace('/', "\\")]);
+    let norm = path.replace('/', "\\");
+    let wide = crate::file_actions::double_null(std::slice::from_ref(&norm));
     unsafe {
         let mut op = SHFILEOPSTRUCTW {
             hwnd: HWND::default(),
@@ -720,10 +744,60 @@ pub async fn trash_item(path: String) -> Result<(), String> {
         };
         let res = SHFileOperationW(&mut op);
         if res != 0 {
-            return Err(format!("移入回收站失败 (错误码 {})", res));
+            return Err(format!(
+                "{}（错误码 {} / 0x{:X}）",
+                file_op_error_text(res),
+                res,
+                res
+            ));
+        }
+        // 返回 0 但被中止也是「什么都没发生」：以前这里当成成功，
+        // 用户看到「已移入回收站」而文件还在，就是现在反馈的现象之一
+        if op.fAnyOperationsAborted.as_bool() {
+            return Err("删除被中止：文件可能被占用，或被安全软件拦截".into());
+        }
+        if !norm.is_empty() && std::path::Path::new(&norm).exists() {
+            return Err("系统报告删除成功，但文件仍然存在（可能被其它程序立即恢复或被拦截）".into());
         }
     }
     Ok(())
+}
+
+/// 明显不该被「彻底删除」的路径：盘根、Windows 目录、用户目录本身。
+/// 前端有确认框，这里再兜一层，防止路径异常时一次删掉整棵目录树。
+fn looks_too_dangerous(p: &Path) -> bool {
+    let s = p.to_string_lossy().to_lowercase();
+    let trimmed = s.trim_end_matches(['\\', '/']);
+    // 盘根（C:\ 的父目录为空）或只有一级
+    if p.parent().is_none() || trimmed.split(['\\', '/']).count() <= 1 {
+        return true;
+    }
+    let critical: Vec<String> = ["WINDIR", "USERPROFILE", "SYSTEMROOT"]
+        .iter()
+        .filter_map(|k| std::env::var(k).ok())
+        .map(|v| v.to_lowercase().trim_end_matches(['\\', '/']).to_string())
+        .collect();
+    critical.iter().any(|c| !c.is_empty() && c == trimmed)
+}
+
+/// 彻底删除（不进回收站）。目录会递归删除，因此只允许出现在显式确认之后。
+#[tauri::command]
+pub async fn delete_item_permanent(path: String) -> Result<(), String> {
+    let p = PathBuf::from(path.replace('/', "\\"));
+    if looks_too_dangerous(&p) {
+        return Err("为防误删，盘根目录、Windows 目录与用户目录本身不允许彻底删除".into());
+    }
+    if !p.exists() {
+        return Err("文件已不存在，可能被其它程序移动或删除".into());
+    }
+    let is_dir = p.is_dir();
+    let res = if is_dir { fs::remove_dir_all(&p) } else { fs::remove_file(&p) };
+    res.map_err(|e| match e.kind() {
+        std::io::ErrorKind::PermissionDenied => {
+            format!("拒绝访问：文件可能被占用或需要管理员权限（{}）", e)
+        }
+        _ => format!("删除失败：{}", e),
+    })
 }
 
 #[tauri::command]
@@ -950,4 +1024,29 @@ pub fn load_app_state_atomic() -> Option<String> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod delete_guard_tests {
+    use super::looks_too_dangerous;
+    use std::path::Path;
+
+    #[test]
+    fn blocks_drive_roots_and_system_folders() {
+        assert!(looks_too_dangerous(Path::new("C:\\")));
+        assert!(looks_too_dangerous(Path::new("E:")));
+        let windir = std::env::var("WINDIR").unwrap_or_default();
+        let profile = std::env::var("USERPROFILE").unwrap_or_default();
+        assert!(looks_too_dangerous(Path::new(&windir)));
+        assert!(looks_too_dangerous(Path::new(&format!("{}\\", windir))));
+        assert!(looks_too_dangerous(Path::new(&profile)));
+    }
+
+    #[test]
+    fn allows_ordinary_files_and_folders() {
+        let profile = std::env::var("USERPROFILE").unwrap_or_default();
+        assert!(!looks_too_dangerous(Path::new(&format!(r"{}\Desktop\a.txt", profile))));
+        assert!(!looks_too_dangerous(Path::new(&format!(r"{}\Desktop\子目录", profile))));
+        assert!(!looks_too_dangerous(Path::new(r"D:\data\x.zip")));
+    }
 }

@@ -7,6 +7,7 @@
   const sysModal = document.getElementById('sys-modal');
   const renameModal = document.getElementById('rename-modal');
   const boxRenameModal = document.getElementById('box-rename-modal');
+  const confirmModal = document.getElementById('confirm-modal');
   const customColorPicker = document.getElementById('diy-custom-color');
   let selectedColor = DEFAULT_GLASS_COLOR;
   let selectedIconSize = 44;
@@ -35,6 +36,7 @@
     sysModal.style.display = panel === 'sys' ? 'flex' : 'none';
     renameModal.style.display = panel === 'rename' ? 'flex' : 'none';
     boxRenameModal.style.display = panel === 'boxrename' ? 'flex' : 'none';
+    confirmModal.style.display = panel === 'confirm' ? 'flex' : 'none';
     // 编辑已有盒子时进入「真预览」模式：面板居中、遮罩完全透明，
     // 桌面上那个盒子在原位置、原亮度下被实时调整，所见即保存后的样子。
     const previewing = panel === 'diy' && !!editingBoxId;
@@ -51,6 +53,12 @@
 
   function closeModal() {
     modalOpen = false;
+    // 确认框还开着就被 ESC / 点空白关掉时，按「取消」处理，避免调用方一直等 Promise
+    if (typeof confirmResolve === 'function') {
+      const r = confirmResolve;
+      confirmResolve = null;
+      r(false);
+    }
     overlay.classList.remove('open', 'preview-mode', 'pv-left');
     document.querySelectorAll('.fence-box.diy-editing').forEach(n => n.classList.remove('diy-editing'));
     if (invoke) {
@@ -61,6 +69,34 @@
     modalPeekRestore = false;
     syncHitRects();
   }
+
+  // ===== 通用确认框（目前用于「彻底删除」）=====
+  // Promise 化：调用方 await openConfirm({...}) 得到 true/false；
+  // ESC、点空白、点取消都算 false，closeModal 里统一兜底 resolve，避免调用方卡住
+  let confirmResolve = null;
+  function openConfirm(opts) {
+    const o = opts || {};
+    return new Promise((resolve) => {
+      confirmResolve = resolve;
+      document.getElementById('confirm-title').textContent = o.title || '确认操作';
+      // 一律用 textContent：文件名里的 < > & 不会被当标签解析
+      document.getElementById('confirm-body').textContent = o.body || '';
+      const ok = document.getElementById('btn-confirm-ok');
+      ok.textContent = o.okLabel || '删除';
+      ok.className = 'btn-solid ' + (o.danger === false ? 'btn-save' : 'btn-danger');
+      showModalPanel('confirm');
+      // 默认把焦点给「取消」：回车/空格误按的成本远低于误删
+      setTimeout(() => { try { document.getElementById('btn-confirm-cancel').focus(); } catch (_) {} }, 40);
+    });
+  }
+  function finishConfirm(value) {
+    const r = confirmResolve;
+    confirmResolve = null;
+    closeModal();
+    if (r) r(value);
+  }
+  document.getElementById('btn-confirm-cancel').addEventListener('click', () => finishConfirm(false));
+  document.getElementById('btn-confirm-ok').addEventListener('click', () => finishConfirm(true));
 
   overlay.addEventListener('mousedown', (e) => {
     if (e.target !== overlay) return;

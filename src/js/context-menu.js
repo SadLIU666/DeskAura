@@ -204,12 +204,42 @@
   function baseName(p) { return String(p || '').split(/[\\/]/).pop() || ''; }
   async function trashPaths(paths, okMsg) {
     if (!invoke) return;
-    let n = 0;
+    let n = 0, lastErr = '';
     for (const p of paths) {
-      try { await invoke('trash_item', { path: p }); n++; } catch (_) {}
+      try { await invoke('trash_item', { path: p }); n++; }
+      catch (e) { lastErr = (e && e.message) ? e.message : String(e); }
     }
-    if (n > 0) { showToast(okMsg); clearSelection(); await init(); }
-    else showToast('删除失败，文件可能正在被占用');
+    if (n > 0) {
+      showToast(okMsg);
+      clearSelection();
+      await init();
+      // 批量时部分成功必须说清楚，否则以为全删了
+      if (n < paths.length) showToast(`只有 ${n}/${paths.length} 项进入回收站：` + lastErr);
+    }
+    // 带出后端真实原因：权限不足 / 被占用 / 路径已失效，处理方式完全不同
+    else showToast('移入回收站失败：' + (lastErr || '未知错误'));
+  }
+  // 彻底删除：不进回收站，删前必须过一遍应用内确认框（默认焦点在「取消」）
+  async function deletePathsPermanently(paths) {
+    if (!invoke || !paths || !paths.length) return;
+    const label = paths.length === 1 ? `「${baseName(paths[0])}」` : `这 ${paths.length} 个项目`;
+    const ok = await openConfirm({
+      title: '❌ 彻底删除',
+      body: `将永久删除${label}，不进回收站、无法恢复。确定继续吗？`,
+      okLabel: '彻底删除',
+    });
+    if (!ok) return;
+    let n = 0, lastErr = '';
+    for (const p of paths) {
+      try { await invoke('delete_item_permanent', { path: p }); n++; }
+      catch (e) { lastErr = (e && e.message) ? e.message : String(e); }
+    }
+    if (n > 0) {
+      showToast(`已彻底删除 ${n} 项`);
+      clearSelection();
+      await init();
+      if (n < paths.length) showToast(`只有 ${n}/${paths.length} 项删除成功：` + lastErr);
+    } else showToast('删除失败：' + (lastErr || '未知错误'));
   }
   function findItemByPath(p) {
     const all = [...desktopItems];
@@ -307,6 +337,8 @@
       menuAction(`🗑️ 移入回收站${count}`,
         () => trashPaths(batchPaths, isBatch ? `已将 ${batchPaths.length} 项移入回收站` : `已将「${name}」移入回收站`),
         { danger: true, hint: 'Delete' });
+      menuAction(`❌ 彻底删除${count}`, () => deletePathsPermanently(batchPaths),
+        { danger: true, hint: 'Shift+Del' });
 
       openMenuAt(x, y);
     } catch (e) {

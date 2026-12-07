@@ -233,7 +233,10 @@ pub fn spawn_auto_organizer(
             let mut ready = Vec::new();
             for path in newcomers {
                 let Some(name_os) = path.file_name() else { continue };
-                if is_auto_organize_excluded(&name_os.to_string_lossy()) {
+                if is_auto_organize_excluded(&name_os.to_string_lossy())
+                    // 隐藏 / 系统文件在资源管理器里本来就看不见，不该被当成「新出现的桌面文件」抓走
+                    || crate::util::is_hidden_or_system(&path)
+                {
                     continue;
                 }
                 let sig = signature(&path);

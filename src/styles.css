@@ -485,8 +485,12 @@ body.peek-active #peek-backdrop { opacity: 1; pointer-events: auto; }
 .btn-mini { padding: 4px 9px; border-radius: 7px; border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.08); color: var(--text-main); font-size: 11px; cursor: pointer; }
 .btn-mini:hover { background: rgba(255, 255, 255, 0.16); }
 .btn-save { background: #38bdf8; color: #0f172a; }
+.btn-danger { background: #dc2626; color: #fff; }
+.btn-danger:hover { background: #ef4444; }
 .btn-cancel { background: rgba(255, 255, 255, 0.12); color: #fff; }
 .btn-del { background: rgba(239, 68, 68, 0.25); color: #fca5a5; }
+.confirm-body { color: var(--text-main); font-size: 13px; line-height: 1.6; margin: 2px 0 10px; word-break: break-all; }
+.confirm-body .warn { color: #fca5a5; }
 .btn-sync { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.3); }
 
 #ctx-menu {

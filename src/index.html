@@ -235,6 +235,16 @@
       </div>
     </div>
 
+    <!-- 通用确认框：目前用于「彻底删除」。文案一律用 textContent 写入，避免文件名里的 HTML 被当标签解析 -->
+    <div class="diy-modal" id="confirm-modal" style="display:none; width:380px;">
+      <h3 id="confirm-title">确认操作</h3>
+      <div class="confirm-body" id="confirm-body"></div>
+      <div class="modal-footer" style="justify-content:flex-end;">
+        <button class="btn-solid btn-cancel" id="btn-confirm-cancel" type="button">取消</button>
+        <button class="btn-solid btn-danger" id="btn-confirm-ok" type="button">删除</button>
+      </div>
+    </div>
+
     <div class="diy-modal" id="box-rename-modal" style="display:none; width:380px;">
       <h3>✏️ 重命名格子</h3>
       <div class="form-row">

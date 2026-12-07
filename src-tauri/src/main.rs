@@ -348,6 +348,7 @@ fn main() {
             commands::open_as_admin,
             commands::rename_item,
             commands::trash_item,
+            commands::delete_item_permanent,
             commands::reveal_in_explorer,
             commands::move_item_to_folder,
             file_actions::copy_files_to_clipboard,

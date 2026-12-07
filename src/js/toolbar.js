@@ -220,6 +220,7 @@
       const b = boxes.find(x => x.id === lastActiveBoxId);
       if (b) { e.preventDefault(); openBoxRenameModal(b); }
     }
+    else if (e.key === 'Delete' && e.shiftKey && paths.length) { e.preventDefault(); deletePathsPermanently(paths); }
     else if (e.key === 'Delete' && paths.length) { e.preventDefault(); trashPaths(paths, `已将 ${paths.length} 项移入回收站`); }
     else if (e.key === 'Enter' && paths.length === 1) { e.preventDefault(); invoke('open_item', { path: paths[0] }).catch(() => {}); }
   });
