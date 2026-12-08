@@ -31,7 +31,14 @@
       fired = true;
       menuFireAt = Date.now();
       hideContextMenu();
-      try { fn(); } catch (err) { showToast('操作失败：' + err); }
+      // 必须同时接住同步异常和 Promise rejection：菜单动作大多是 async 的，
+      // 只写 try/catch 的话 reject 会被静默丢掉，表现成「点了完全没反应」。
+      try {
+        const r = fn();
+        if (r && typeof r.catch === 'function') {
+          r.catch(err => showToast('操作失败：' + ((err && err.message) ? err.message : err)));
+        }
+      } catch (err) { showToast('操作失败：' + err); }
     };
     div.addEventListener('pointerdown', fire);
     div.addEventListener('click', fire);
@@ -203,7 +210,8 @@
   }
   function baseName(p) { return String(p || '').split(/[\\/]/).pop() || ''; }
   async function trashPaths(paths, okMsg) {
-    if (!invoke) return;
+    if (!invoke) { showToast('后端未就绪，暂时无法移入回收站'); return; }
+    if (!paths || !paths.length) { showToast('没有选中要移入回收站的项目'); return; }
     let n = 0, lastErr = '';
     for (const p of paths) {
       try { await invoke('trash_item', { path: p }); n++; }
@@ -221,7 +229,9 @@
   }
   // 彻底删除：不进回收站，删前必须过一遍应用内确认框（默认焦点在「取消」）
   async function deletePathsPermanently(paths) {
-    if (!invoke || !paths || !paths.length) return;
+    // 这两条以前是直接 return 的：什么都不做也什么都不说，用户看到的正是「点彻底删除没反应」
+    if (!invoke) { showToast('后端未就绪，暂时无法删除'); return; }
+    if (!paths || !paths.length) { showToast('没有选中要删除的项目'); return; }
     const label = paths.length === 1 ? `「${baseName(paths[0])}」` : `这 ${paths.length} 个项目`;
     const ok = await openConfirm({
       title: '❌ 彻底删除',

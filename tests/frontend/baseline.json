@@ -293,5 +293,26 @@
     "6_real": "A+C",
     "6_flag": "true",
     "failed": "none"
+  },
+  "permdel": {
+    "A_pointerdown_only": "true",
+    "B_confirm_after_press": "true",
+    "B_body_has_filename": "true",
+    "B_ok_label": "彻底删除",
+    "B_no_delete_yet": "true",
+    "B_interacting_active": "true",
+    "C_delete_called": "true",
+    "C_delete_path": "true",
+    "C_closed_after_ok": "true",
+    "D_cancel_no_delete": "true",
+    "D_closed_after_cancel": "true",
+    "E_open_before_backdrop_press": "true",
+    "E_backdrop_press_closes": "true",
+    "E_no_delete": "true",
+    "F_diy_modal_untouched": "true",
+    "F_no_diy_save": "true",
+    "G_toast_api_exists": "true",
+    "checked": "16",
+    "failed": "none"
   }
 }

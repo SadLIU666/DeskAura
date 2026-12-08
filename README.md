@@ -8,6 +8,16 @@
 - **MSI 安装包**：[DeskAura_0.7.15_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.15/DeskAura_0.7.15_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
 
+## v0.7.16 更新内容（「点彻底删除没反应」根治 + 失败一律可见）
+
+> 待发布：上方下载链接仍是当前线上最新包 v0.7.15；推送标签后 CI 会自动构建带签名的 0.7.16 安装包。
+
+- **确认框不再被别的弹窗的收尾逻辑接管**：遮罩空白处的 `mousedown` 以前只分派了「格子重命名」「DIY 预览」两种情况，**其余一律 fall through 到 `cancelDiy()`** —— 彻底删除的确认框也走这条路。`cancelDiy()` 会 `closeModal()`，而 `closeModal()` 把挂起的 `confirmResolve` 兜底成 `false`，调用方拿到「取消」就直接 return：**不删、不报错、不提示**，观感正是「点了彻底删除没反应」。现在改成按「此刻到底开着哪个弹窗」精确分派，确认框点空白 = 明确取消，DIY 的快照还原 / 保存逻辑绝不会被确认框误触发
+- **菜单动作的异步异常不再被吞**：`menuAction` 的 `fire()` 只写了 `try { fn() } catch`，而菜单动作基本都是 `async` 函数 —— **Promise rejection 根本不会被 `try/catch` 接住**，任何一步抛错都是彻底静默。现在同步异常与 rejection 都会 toast 出具体原因
+- **不可能的状态不再静默返回**：`deletePathsPermanently` 开头 `if (!invoke || !paths.length) return;`、`trashPaths` 开头 `if (!invoke) return;` 是全应用仅有的两处「什么都不做也什么都不说」的分支，现在都给出明确提示（后端未就绪 / 没有选中项目）
+- **弹窗置顶与收点击失败会说话**：`show_interacting` / `set_modal_foreground` 两个 IPC 以前是 `.catch(() => {})`。它们恰恰决定弹窗「看得见、点得动」—— 前者失败意味着整窗继续按命中矩形穿透，面板上的按钮一个都点不到；后者失败意味着主窗口还贴在桌面层，面板被前台软件窗口整个盖住。现在两种失败都会直接提示，不会再留下一个「点了没反应」的谜
+- **回归测试**：新增 `permdel` 套件（19 项断言 / 16 项必真），按**真实浏览器的按下语义**覆盖 pointerdown → mousedown → mouseup → click 的完整一次点击：确认框存活、点「彻底删除」真的调到后端、点「取消」不删、点遮罩等于取消且**绝不串到 DIY 还原**；连跑 3 次结果一致。既有 7 个套件（boxrename / diy / dock / iconsize / menu / overlap / resize）全部与基线一致
+
 ## v0.7.15 更新内容（删除功能 + 三处层级/显示修正）
 
 - **新增「彻底删除」**：盒子内右键在「🗑️ 移入回收站」下面多一条「❌ 彻底删除」，快捷键 `Shift+Delete`（`Delete` 仍是进回收站）。删除前会弹应用内确认框，写明删的是哪个文件 / 几项并提示不可恢复，**焦点默认落在「取消」**，回车误按也不会删。后端另加护栏：盘根目录、Windows 目录、用户目录本身一律拒绝彻底删除，防止路径异常时一删一整棵树

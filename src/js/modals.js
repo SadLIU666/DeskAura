@@ -23,14 +23,23 @@
 
   // 打开弹窗前是否已在顶层呼出（peek）状态：是的话弹窗关闭时不能把窗口压回桌面层
   let modalPeekRestore = false;
+
   function showModalPanel(panel) {
     modalOpen = true;
     modalPeekRestore = isPeeking;
     if (invoke) {
-      invoke('set_interacting', { active: true });
+      // 这两步决定弹窗「看得见、点得动」，失败绝不能静默：
+      // set_interacting 失败 → 整窗继续按命中矩形穿透，面板上的按钮一个都点不到；
+      // set_modal_foreground 失败 → 主窗口还贴在桌面层，面板被前台软件窗口整个盖住。
+      // 两种情况的观感都是「点了彻底删除没反应」，所以必须说出原因。
+      invoke('set_interacting', { active: true })
+        .catch(() => showToast('弹窗交互通道异常：面板可能点不动，请重启 DeskAura'));
       // 主窗口平时贴在桌面层，弹窗画在它里面会被任何前台软件窗口盖住：
       // 弹窗期间整窗临时置顶，关闭时还原（peek 模式下本来就置顶，无需动作）
-      if (!isPeeking && !window.__DESKAURA_PREVIEW__) invoke('set_modal_foreground', { enable: true }).catch(() => {});
+      if (!isPeeking && !window.__DESKAURA_PREVIEW__) {
+        invoke('set_modal_foreground', { enable: true })
+          .catch(() => showToast('弹窗无法置顶：面板可能被其它窗口挡住'));
+      }
     }
     diyModal.style.display = panel === 'diy' ? 'flex' : 'none';
     sysModal.style.display = panel === 'sys' ? 'flex' : 'none';
@@ -98,11 +107,18 @@
   document.getElementById('btn-confirm-cancel').addEventListener('click', () => finishConfirm(false));
   document.getElementById('btn-confirm-ok').addEventListener('click', () => finishConfirm(true));
 
+  // 点遮罩空白处：必须按「此刻到底开着哪个弹窗」分派，绝不能让别的弹窗的收尾逻辑接手。
+  // 之前确认框（彻底删除）也走到最后的 cancelDiy()：closeModal() 把挂起的
+  // confirmResolve 兜底成 false，deletePathsPermanently 直接 return —— 既不删也没任何提示，
+  // 表现就是「点彻底删除没反应」；DIY 快照没清干净时还会顺带把盒子数据整体还原。
   overlay.addEventListener('mousedown', (e) => {
     if (e.target !== overlay) return;
-    // 点遮罩关闭当前弹窗：格子重命名是独立小窗，别把它当成 DIY 取消（会误重绘桌面）
+    if (confirmModal.style.display === 'flex') { finishConfirm(false); return; }
     if (boxRenameModal.style.display === 'flex') { closeBoxRename(); return; }
-    // 预览模式下遮罩是完全透明的，用户看不见它。以前点一下桌面空白处（其实点在遮罩上）
+    if (renameModal.style.display === 'flex') { closeModal(); return; }
+    if (sysModal.style.display === 'flex') { closeModal(); return; }
+    if (diyModal.style.display !== 'flex') { closeModal(); return; }
+    // 编辑已有盒子时进入「真预览」模式：遮罩完全透明，用户看不见它。以前点一下桌面空白处（其实点在遮罩上）
     // 就会静默 cancelDiy() 把刚调好的外观整体回滚 —— 表现为「图标尺寸改小了，关掉面板又变回去」。
     // 编辑已有盒子时，这个「点外面收起面板」的意图一律当作应用并保存（等价于点「保存」）；
     // 想丢弃改动请用明确的「取消」按钮或 ESC。
