@@ -4,13 +4,13 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.15_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.15/DeskAura_0.7.15_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.15_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.15/DeskAura_0.7.15_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.16_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.16/DeskAura_0.7.16_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.16_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.16/DeskAura_0.7.16_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
 
 ## v0.7.16 更新内容（「点彻底删除没反应」根治 + 失败一律可见）
 
-> 待发布：上方下载链接仍是当前线上最新包 v0.7.15；推送标签后 CI 会自动构建带签名的 0.7.16 安装包。
+
 
 - **确认框不再被别的弹窗的收尾逻辑接管**：遮罩空白处的 `mousedown` 以前只分派了「格子重命名」「DIY 预览」两种情况，**其余一律 fall through 到 `cancelDiy()`** —— 彻底删除的确认框也走这条路。`cancelDiy()` 会 `closeModal()`，而 `closeModal()` 把挂起的 `confirmResolve` 兜底成 `false`，调用方拿到「取消」就直接 return：**不删、不报错、不提示**，观感正是「点了彻底删除没反应」。现在改成按「此刻到底开着哪个弹窗」精确分派，确认框点空白 = 明确取消，DIY 的快照还原 / 保存逻辑绝不会被确认框误触发
 - **菜单动作的异步异常不再被吞**：`menuAction` 的 `fire()` 只写了 `try { fn() } catch`，而菜单动作基本都是 `async` 函数 —— **Promise rejection 根本不会被 `try/catch` 接住**，任何一步抛错都是彻底静默。现在同步异常与 rejection 都会 toast 出具体原因
