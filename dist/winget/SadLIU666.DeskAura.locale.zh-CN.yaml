@@ -1,13 +1,13 @@
 PackageIdentifier: SadLIU666.DeskAura
-PackageVersion: 0.7.16
+PackageVersion: 0.7.17
 PackageLocale: zh-CN
 Publisher: SadLIU666
 PublisherUrl: https://github.com/SadLIU666
 PublisherSupportUrl: https://github.com/SadLIU666/DeskAura/issues
 PackageName: DeskAura
 PackageUrl: https://github.com/SadLIU666/DeskAura
-License: Proprietary
-LicenseUrl: https://github.com/SadLIU666/DeskAura
+License: MIT
+LicenseUrl: https://github.com/SadLIU666/DeskAura/blob/main/LICENSE
 ShortDescription: Windows 桌面整理与液态玻璃美化工具
 Description: 基于 Tauri v2 + Rust + Windows API 的桌面整理工具，支持盒子分类、原生图标提取、拖拽收纳、剪贴板/待办/随记/天气功能格子与全局快捷键。
 Tags:
