@@ -2,6 +2,8 @@
 // 由 index.html 的内联脚本按原顺序拆出；各段共享同一个全局作用域，必须按 index.html 里的顺序加载。
 // 行内容保持原样（含两格缩进），因为跨行模板字符串对空白敏感。
 
+  declareModule('render', ['state', 'layout', 'widgets', 'weather', 'drag-select']);
+
   function renderDesktop(filterText = '') {
     const stage = document.getElementById('desktop-stage');
     stage.innerHTML = '';
@@ -55,7 +57,7 @@
         el.innerHTML = `
           <div class="fence-header">
             <div class="fence-title">
-              <span class="tint-dot" style="background:${dotColor}; color:${dotColor}; filter:brightness(1.35);"></span>
+              <span class="tint-dot"></span>
               <span class="fence-emoji">${escHtml(box.icon || '🧩')}</span>
               <span class="fence-title-text">${escHtml(box.title)}</span>
               <span class="fence-badge fence-badge-inline">组件</span>
@@ -68,6 +70,10 @@
         `;
         const body = el.querySelector('.fence-body');
         const badgeEl = el.querySelector('.fence-badge');
+        // 品牌色圆点走 CSSOM：颜色来自用户可选 / 可导入的配置，
+        // 拼进 innerHTML 的 style 属性会有注入风险，且会被 CSP 内联样式策略影响
+        const wDot = el.querySelector('.tint-dot');
+        if (wDot) { wDot.style.background = dotColor; wDot.style.color = dotColor; wDot.style.filter = 'brightness(1.35)'; }
         body.addEventListener('scroll', () => {
           el.classList.toggle('scrolled', body.scrollTop > 4);
         }, { passive: true });
@@ -119,7 +125,7 @@
         el.innerHTML = `
           <div class="fence-header">
             <div class="fence-title">
-              <span class="tint-dot" style="background:${dotColor}; color:${dotColor}; filter:brightness(1.35);"></span>
+              <span class="tint-dot"></span>
               ${inSubdir ? '<button class="portal-back-btn" title="返回上一级目录">‹ 返回</button>' : `<span class="fence-emoji">${escHtml(box.icon || '📁')}</span>`}
               <span class="fence-title-text" title="${escHtml(displayTitle)}">${escHtml(displayTitle)}</span>
               ${box.portalPath && !inSubdir ? '<span style="font-size:10px;opacity:0.65;flex-shrink:0;">[传送门]</span>' : ''}

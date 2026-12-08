@@ -6,6 +6,8 @@
   // 盒体边界防重叠物理引擎 (Non-Overlapping Collision & Boundary Separation)
   // 任何移动、缩放、新建盒子/功能格子都严格保持至少 BOX_MARGIN 像素边界感
   // =========================================================================
+  declareModule('layout', ['state']);
+
   const BOX_MARGIN = 14;
   // 贴边收起后留在屏幕上的抓取条宽度（与 CSS 的 --dock-tab 保持一致）
   const DOCK_TAB = 34;
@@ -410,6 +412,9 @@
     if (pill) { const r = pill.getBoundingClientRect(); rects.push({ x: r.left - pad, y: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 }); }
     const sb = document.getElementById('search-bar');
     if (sb && sb.classList.contains('active')) { const r = sb.getBoundingClientRect(); rects.push({ x: r.left - pad, y: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 }); }
+    // 命令面板在搜索框下方，必须单独登记命中区，否则点击会穿透到桌面
+    const pp = document.getElementById('palette-panel');
+    if (pp && pp.classList.contains('open')) { const r = pp.getBoundingClientRect(); rects.push({ x: r.left - pad, y: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 }); }
     const ctx = document.getElementById('ctx-menu');
     if (ctx && ctx.style.display === 'flex') { const r = ctx.getBoundingClientRect(); rects.push({ x: r.left - pad, y: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 }); }
     const stage = document.getElementById('desktop-stage');

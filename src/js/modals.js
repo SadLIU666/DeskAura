@@ -2,12 +2,16 @@
 // 由 index.html 的内联脚本按原顺序拆出；各段共享同一个全局作用域，必须按 index.html 里的顺序加载。
 // 行内容保持原样（含两格缩进），因为跨行模板字符串对空白敏感。
 
+  declareModule('modals', ['state', 'layout', 'render']);
+
   const overlay = document.getElementById('modal-overlay');
   const diyModal = document.getElementById('diy-modal');
   const sysModal = document.getElementById('sys-modal');
   const renameModal = document.getElementById('rename-modal');
   const boxRenameModal = document.getElementById('box-rename-modal');
   const confirmModal = document.getElementById('confirm-modal');
+  const conflictModal = document.getElementById('conflict-modal');
+  const batchRenameModal = document.getElementById('batch-rename-modal');
   const customColorPicker = document.getElementById('diy-custom-color');
   let selectedColor = DEFAULT_GLASS_COLOR;
   let selectedIconSize = 44;
@@ -46,6 +50,8 @@
     renameModal.style.display = panel === 'rename' ? 'flex' : 'none';
     boxRenameModal.style.display = panel === 'boxrename' ? 'flex' : 'none';
     confirmModal.style.display = panel === 'confirm' ? 'flex' : 'none';
+    conflictModal.style.display = panel === 'conflict' ? 'flex' : 'none';
+    batchRenameModal.style.display = panel === 'batchrename' ? 'flex' : 'none';
     // 编辑已有盒子时进入「真预览」模式：面板居中、遮罩完全透明，
     // 桌面上那个盒子在原位置、原亮度下被实时调整，所见即保存后的样子。
     const previewing = panel === 'diy' && !!editingBoxId;
@@ -68,6 +74,13 @@
       confirmResolve = null;
       r(false);
     }
+    // 冲突框同样兜底：直接关闭按「跳过」处理，绝不静默覆盖
+    if (typeof conflictResolve === 'function') {
+      const r = conflictResolve;
+      conflictResolve = null;
+      r('skip');
+    }
+    batchRenamePaths = [];
     overlay.classList.remove('open', 'preview-mode', 'pv-left');
     document.querySelectorAll('.fence-box.diy-editing').forEach(n => n.classList.remove('diy-editing'));
     if (invoke) {
@@ -107,6 +120,173 @@
   document.getElementById('btn-confirm-cancel').addEventListener('click', () => finishConfirm(false));
   document.getElementById('btn-confirm-ok').addEventListener('click', () => finishConfirm(true));
 
+  // ===== 同名冲突对话框（移动文件时目标已存在）=====
+  // 与确认框同样的 Promise 化：ESC / 点空白按「跳过」处理，绝不静默覆盖
+  let conflictResolve = null;
+  function openConflictDialog(fileName) {
+    return new Promise((resolve) => {
+      conflictResolve = resolve;
+      document.getElementById('conflict-body').textContent = `目标文件夹中已存在「${fileName}」，要如何处理？`;
+      showModalPanel('conflict');
+      setTimeout(() => { try { document.getElementById('btn-conflict-skip').focus(); } catch (_) {} }, 40);
+    });
+  }
+  function finishConflict(value) {
+    const r = conflictResolve;
+    conflictResolve = null;
+    closeModal();
+    if (r) r(value);
+  }
+  document.getElementById('btn-conflict-skip').addEventListener('click', () => finishConflict('skip'));
+  document.getElementById('btn-conflict-rename').addEventListener('click', () => finishConflict('rename'));
+  document.getElementById('btn-conflict-overwrite').addEventListener('click', () => finishConflict('overwrite'));
+  document.getElementById('btn-conflict-all').addEventListener('click', () => finishConflict('overwrite-all'));
+
+  // ===== 批量重命名 =====
+  // 名称变换在前端完成（正则能力直接复用 JS），再逐个调用 rename_item，
+  // 这样无需给后端引入正则依赖，失败项也能逐条报出原因。
+  let batchRenamePaths = [];
+  let batchRenameMode = 'seq';
+  const BAD_FILE_NAME_RE = /[\\/:*?"<>|]/;
+
+  function batchSplitExt(name, isDir) {
+    if (isDir) return [name, ''];
+    const i = name.lastIndexOf('.');
+    if (i <= 0) return [name, ''];
+    return [name.slice(0, i), name.slice(i)];
+  }
+
+  function computeBatchNames() {
+    const items = batchRenamePaths;
+    if (!items.length) return null;
+    const out = [];
+    if (batchRenameMode === 'seq') {
+      const base = (document.getElementById('batch-seq-base').value || '').trim() || '文件';
+      const start = parseInt(document.getElementById('batch-seq-start').value, 10) || 0;
+      const pad = Math.max(1, Math.min(4, parseInt(document.getElementById('batch-seq-pad').value, 10) || 2));
+      const keepExt = document.getElementById('batch-seq-keep-ext').checked;
+      items.forEach((it, i) => {
+        const parts = batchSplitExt(it.name, it.is_dir);
+        const ext = keepExt ? parts[1] : '';
+        out.push({ from: it.path, oldName: it.name, newName: base + String(start + i).padStart(pad, '0') + ext });
+      });
+    } else {
+      const find = document.getElementById('batch-find').value;
+      const repl = document.getElementById('batch-replace').value;
+      const useRegex = document.getElementById('batch-regex').checked;
+      if (!find) return { error: '请先填写要查找的内容' };
+      let re = null;
+      if (useRegex) {
+        try { re = new RegExp(find, 'g'); } catch (e) { return { error: '正则有误：' + e.message }; }
+      }
+      items.forEach(it => {
+        const next = useRegex ? it.name.replace(re, repl) : it.name.split(find).join(repl);
+        out.push({ from: it.path, oldName: it.name, newName: next });
+      });
+    }
+    // 校验：空名 / 非法字符 / 本次批量内重名
+    const seen = new Set();
+    for (const p of out) {
+      const nm = String(p.newName || '').trim();
+      if (!nm) return { error: '生成的名称为空' };
+      if (BAD_FILE_NAME_RE.test(nm)) return { error: `名称含非法字符：${nm}` };
+      const key = nm.toLowerCase();
+      if (seen.has(key)) return { error: `同一次重命名内出现重名：${nm}` };
+      seen.add(key);
+      p.newName = nm;
+    }
+    return { pairs: out };
+  }
+
+  function renderBatchPreview() {
+    const cnt = document.getElementById('batch-rename-count');
+    if (cnt) cnt.textContent = `将对 ${batchRenamePaths.length} 个项目重命名`;
+    const prev = document.getElementById('batch-rename-preview');
+    const btn = document.getElementById('btn-batch-confirm');
+    if (!prev) return;
+    const r = computeBatchNames();
+    if (!r) { prev.textContent = ''; return; }
+    if (r.error) { prev.textContent = '⚠ ' + r.error; if (btn) btn.disabled = true; return; }
+    if (btn) btn.disabled = false;
+    const changes = r.pairs.filter(p => p.newName !== p.oldName);
+    if (!changes.length) { prev.textContent = '名称没有变化'; return; }
+    const lines = changes.slice(0, 3).map(p => `${p.oldName} → ${p.newName}`);
+    prev.textContent = lines.join('\n') + (changes.length > 3 ? `\n… 共 ${changes.length} 项` : '');
+  }
+
+  function openBatchRenameModal(items) {
+    batchRenamePaths = (items || [])
+      .filter(it => it && it.path)
+      .map(it => ({
+        path: it.path,
+        name: it.name || String(it.path).split(/[\\/]/).pop() || '',
+        is_dir: !!it.is_dir
+      }));
+    if (!batchRenamePaths.length) { showToast('没有选中要重命名的项目'); return; }
+    batchRenameMode = 'seq';
+    document.querySelectorAll('#batch-rename-mode .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === 'seq'));
+    document.getElementById('batch-seq-row').style.display = '';
+    document.getElementById('batch-replace-row').style.display = 'none';
+    document.getElementById('batch-seq-base').value = '';
+    document.getElementById('batch-seq-start').value = '1';
+    document.getElementById('batch-seq-pad').value = '2';
+    document.getElementById('batch-seq-keep-ext').checked = true;
+    document.getElementById('batch-find').value = '';
+    document.getElementById('batch-replace').value = '';
+    document.getElementById('batch-regex').checked = false;
+    showModalPanel('batchrename');
+    renderBatchPreview();
+    setTimeout(() => { try { document.getElementById('batch-seq-base').focus(); } catch (_) {} }, 40);
+  }
+
+  function closeBatchRename() {
+    batchRenamePaths = [];
+    closeModal();
+  }
+
+  async function applyBatchRename() {
+    const r = computeBatchNames();
+    if (!r || r.error) { showToast(r && r.error ? r.error : '没有可重命名的项目'); return; }
+    if (!invoke) return;
+    const btn = document.getElementById('btn-batch-confirm');
+    if (btn) btn.disabled = true;
+    let ok = 0, fail = 0, lastErr = '';
+    for (const p of r.pairs) {
+      if (p.newName === p.oldName) continue;
+      try {
+        const newPath = await invoke('rename_item', { srcPath: p.from, newName: p.newName });
+        // recordRename 定义在 undo.js（后加载），用户点击时已可用
+        if (typeof recordRename === 'function') recordRename(p.from, newPath);
+        ok++;
+      } catch (e) {
+        fail++;
+        lastErr = (e && e.message) ? e.message : String(e);
+      }
+    }
+    closeBatchRename();
+    await init();
+    if (ok) showToast(`已重命名 ${ok} 项` + (fail ? `，${fail} 项失败：${lastErr}` : ''));
+    else showToast('批量重命名失败：' + (lastErr || '未知错误'));
+  }
+
+  document.querySelectorAll('#batch-rename-mode .seg-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      batchRenameMode = btn.dataset.mode === 'replace' ? 'replace' : 'seq';
+      document.querySelectorAll('#batch-rename-mode .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+      document.getElementById('batch-seq-row').style.display = batchRenameMode === 'seq' ? '' : 'none';
+      document.getElementById('batch-replace-row').style.display = batchRenameMode === 'replace' ? '' : 'none';
+      renderBatchPreview();
+    });
+  });
+  ['batch-seq-base', 'batch-seq-start', 'batch-seq-pad', 'batch-seq-keep-ext', 'batch-find', 'batch-replace', 'batch-regex'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('input', renderBatchPreview);
+    if (el.type === 'checkbox') el.addEventListener('change', renderBatchPreview);
+  });
+  document.getElementById('btn-batch-cancel').addEventListener('click', closeBatchRename);
+  document.getElementById('btn-batch-confirm').addEventListener('click', applyBatchRename);
+
   // 点遮罩空白处：必须按「此刻到底开着哪个弹窗」分派，绝不能让别的弹窗的收尾逻辑接手。
   // 之前确认框（彻底删除）也走到最后的 cancelDiy()：closeModal() 把挂起的
   // confirmResolve 兜底成 false，deletePathsPermanently 直接 return —— 既不删也没任何提示，
@@ -114,6 +294,8 @@
   overlay.addEventListener('mousedown', (e) => {
     if (e.target !== overlay) return;
     if (confirmModal.style.display === 'flex') { finishConfirm(false); return; }
+    if (conflictModal.style.display === 'flex') { finishConflict('skip'); return; }
+    if (batchRenameModal.style.display === 'flex') { closeBatchRename(); return; }
     if (boxRenameModal.style.display === 'flex') { closeBoxRename(); return; }
     if (renameModal.style.display === 'flex') { closeModal(); return; }
     if (sysModal.style.display === 'flex') { closeModal(); return; }
@@ -251,9 +433,19 @@
       const card = document.createElement('div');
       card.className = 'icon-card';
       const label = it ? it.name : ['示例图片', '示例文档', '示例文件夹'][i % 3];
-      card.innerHTML = (it && it.icon_data)
-        ? `<img class="icon-img" style="width:${selectedIconSize}px;height:${selectedIconSize}px;" src="${it.icon_data}" alt="" />`
-        : `<div class="icon-glyph" style="width:${selectedIconSize}px;height:${selectedIconSize}px;font-size:${Math.round(selectedIconSize * 0.5)}px;">${PV_GLYPHS[i % PV_GLYPHS.length]}</div>`;
+      card.textContent = '';
+      if (it && it.icon_data) {
+        const img = document.createElement('img');
+        img.className = 'icon-img';
+        img.alt = '';
+        img.src = it.icon_data;
+        card.appendChild(img);
+      } else {
+        const glyph = document.createElement('div');
+        glyph.className = 'icon-glyph';
+        glyph.textContent = PV_GLYPHS[i % PV_GLYPHS.length];
+        card.appendChild(glyph);
+      }
       const pvIcon = card.firstElementChild;
       if (pvIcon) {
         pvIcon.style.width = selectedIconSize + 'px';
@@ -542,6 +734,7 @@
       const oldPath = renamingTarget.path;
       const newPath = await invoke('rename_item', { srcPath: oldPath, newName: val });
       if (manualMap[oldPath]) { manualMap[newPath] = manualMap[oldPath]; delete manualMap[oldPath]; saveState(); }
+      if (typeof recordRename === 'function') recordRename(oldPath, newPath);
       closeModal();
       await init();
       showToast('已重命名为：' + val);

@@ -2,6 +2,8 @@
 // 由 index.html 的内联脚本按原顺序拆出；各段共享同一个全局作用域，必须按 index.html 里的顺序加载。
 // 行内容保持原样（含两格缩进），因为跨行模板字符串对空白敏感。
 
+  declareModule('main', ['state', 'layout', 'drag-select', 'weather', 'widgets', 'render', 'modals', 'box-rename', 'context-menu', 'toolbar', 'undo']);
+
   async function init() {
     if (invoke) {
       const res = await invoke('get_desktop_items', { knownSignature: lastDesktopSignature });
@@ -57,21 +59,20 @@
     if (!box || !Array.isArray(paths) || paths.length === 0) return;
     if (box.portalPath) {
       const dir = getActivePortalDir(box);
-      let moved = 0;
-      for (const p of paths) {
-        try {
-          await invoke('move_item_to_folder', { srcPath: p, targetDir: dir });
-          moved++;
-        } catch (_) { /* 同名或权限问题跳过 */ }
-      }
+      const r = await movePathsWithConflict(paths, dir);
       await init();
-      showToast(`已移动 ${moved}/${paths.length} 项到「${box.title}」`);
+      if (r.moved.length) {
+        showToast(`已移动 ${r.moved.length}/${paths.length} 项到「${box.title}」`
+          + (r.skipped.length ? `，${r.skipped.length} 项跳过` : ''));
+      } else {
+        showToast('移动失败：' + (r.error || '没有项目被移动'));
+      }
       return;
     }
-    paths.forEach(p => { manualMap[p] = box.id; });
+    const n = classifyPathsToBox(paths, box.id);
     saveState();
     renderDesktop(searchInput.value);
-    showToast(`已收纳 ${paths.length} 项到「${box.title}」`);
+    showToast(`已收纳 ${n || paths.length} 项到「${box.title}」`);
   }
 
   if (window.__TAURI__?.webview?.getCurrentWebview) {
@@ -435,3 +436,7 @@
     init();
     emitWidgetState();
   });
+
+  // 启动末尾统一校验模块依赖图：少加载一个文件 / 改名漏改 / 顺序错位时立刻抛错，
+  // 而不是让某个功能点安静地失效。详见 js/modules.js。
+  verifyModules();

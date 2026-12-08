@@ -2,6 +2,8 @@
 // 由 index.html 的内联脚本按原顺序拆出；各段共享同一个全局作用域，必须按 index.html 里的顺序加载。
 // 行内容保持原样（含两格缩进），因为跨行模板字符串对空白敏感。
 
+  declareModule('context-menu', ['state', 'layout', 'render', 'modals', 'undo']);
+
   const ctxMenu = document.getElementById('ctx-menu');
   let menuFireAt = 0;
   // opts 可以传 true（兼容旧的危险项写法）或 { danger, hint, disabled }
@@ -104,7 +106,8 @@
   async function createNewInBundle(kind, quiet = false) {
     if (!invoke) return;
     try {
-      await invoke('create_new_file_folder', { baseDir: '', kind });
+      const created = await invoke('create_new_file_folder', { baseDir: '', kind });
+      if (typeof recordCreate === 'function') recordCreate(created);
       if (!quiet) showToast(kind === 'file' ? '已在「新建文件」中创建文本文档' : '已在「新建文件」中创建文件夹');
       await init();
     } catch (e) { showToast('新建失败：' + e); }
@@ -119,6 +122,7 @@
     try {
       const p = await invoke('create_desktop_item', { kind, inBundle });
       const name = String(p).split(/[\\/]/).pop();
+      if (typeof recordCreate === 'function') recordCreate(p);
       showToast('已新建：' + name + (inBundle ? '（在「新建文件」中）' : ''));
       await init();
     } catch (e) { showToast('新建失败：' + e); }
@@ -320,23 +324,28 @@
       // ---- 组织 ----
       menuSep();
       if (!isBatch) menuAction('✏️ 重命名', () => openRenameModal(item), { hint: 'F2' });
+      else menuAction(`🏷️ 批量重命名 (${batchPaths.length} 项)`, () => openBatchRenameModal(batchPaths.map(p => findItemByPath(p))));
       if (!currentBox.portalPath) {
         boxes.filter(b => (!b.widgetType || b.widgetType === 'files') && !b.portalPath && b.id !== currentBox.id).forEach(targetBox => {
           menuAction(`➡️ 移至「${targetBox.title}」${count}`, () => {
-            batchPaths.forEach(p => { manualMap[p] = targetBox.id; });
+            const n = classifyPathsToBox(batchPaths, targetBox.id);
             saveState();
             renderDesktop(document.getElementById('search-input').value);
+            if (n) showToast(`已将 ${n} 项移至「${targetBox.title}」`);
           });
         });
         boxes.filter(b => (!b.widgetType || b.widgetType === 'files') && b.portalPath).forEach(portalBox => {
           menuAction(`📦 移入传送门「${portalBox.title}」${count}`, async () => {
             const destDir = getActivePortalDir(portalBox);
-            let okCount = 0;
-            for (const p of batchPaths) {
-              try { await invoke('move_item_to_folder', { srcPath: p, targetDir: destDir }); okCount++; } catch (_) {}
+            const r = await movePathsWithConflict(batchPaths, destDir);
+            if (r.moved.length) {
+              showToast(`已将 ${r.moved.length} 个项目移入「${portalBox.title}」`
+                + (r.skipped.length ? `，${r.skipped.length} 项跳过` : ''));
+              clearSelection();
+              await init();
+            } else {
+              showToast('移动失败：' + (r.error || '没有项目被移动'));
             }
-            if (okCount > 0) { showToast(`已将 ${okCount} 个项目移入「${portalBox.title}」`); clearSelection(); await init(); }
-            else showToast('移动失败');
           });
         });
       }

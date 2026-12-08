@@ -2,6 +2,8 @@
 // 由 index.html 的内联脚本按原顺序拆出；各段共享同一个全局作用域，必须按 index.html 里的顺序加载。
 // 行内容保持原样（含两格缩进），因为跨行模板字符串对空白敏感。
 
+  declareModule('widgets', ['state', 'layout']);
+
   // ================= 功能格子内容渲染器 =================
   function renderWidgetContent(box, el, body, badgeEl) {
     body.classList.add('widget-body');
@@ -602,7 +604,8 @@
           const [dIco] = decodeWmo(code);
           const maxT = Math.round(data.daily.temperature_2m_max?.[idx] ?? 0);
           const minT = Math.round(data.daily.temperature_2m_min?.[idx] ?? 0);
-          const label = idx === 0 ? '今天' : dStr.slice(5);
+          // 日期字符串来自外部天气接口，转义后再进 innerHTML
+          const label = idx === 0 ? '今天' : escHtml(String(dStr).slice(5));
           return `<div class="w-day-card"><span style="color:var(--text-sub);">${label}</span><span style="font-size:15px;">${dIco}</span><span>${minT}°~${maxT}°</span></div>`;
         }).join('');
         const up = data.ts ? new Date(data.ts) : null;
@@ -612,8 +615,8 @@
           <div class="weather-hero">
             <div>
               <div class="weather-temp">${Math.round(cur.temperature_2m)}°C</div>
-              <div class="weather-desc">${desc} · 湿度 ${cur.relative_humidity_2m}% · 风速 ${cur.wind_speed_10m}km/h</div>
-              ${upStr ? `<div style="font-size:10px;color:var(--text-sub);margin-top:2px;opacity:.8;">${upStr}</div>` : ''}
+              <div class="weather-desc">${escHtml(desc)} · 湿度 ${cur.relative_humidity_2m}% · 风速 ${cur.wind_speed_10m}km/h</div>
+              ${upStr ? `<div style="font-size:10px;color:var(--text-sub);margin-top:2px;opacity:.8;">${escHtml(upStr)}</div>` : ''}
             </div>
             <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
               <div class="weather-icon-big">${ico}</div>

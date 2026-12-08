@@ -124,7 +124,11 @@ fn main() {
             system_dialog_open: Arc::new(AtomicBool::new(false)),
         })
         .setup(move |app| {
-            let window = app.get_webview_window("main").unwrap();
+            // 主窗口由 tauri.conf.json 声明，正常一定存在；缺失属于配置错误，
+            // 与其在这里 panic 出一堆无上下文的回溯，不如给出可读的启动错误。
+            let Some(window) = app.get_webview_window("main") else {
+                return Err("主窗口 main 未创建，请检查 tauri.conf.json".into());
+            };
             let preview = is_preview_mode();
 
             if !preview {
@@ -262,9 +266,14 @@ fn main() {
                 &[&m_settings, &m_peek, &m_toggle, &m_arrange, &m_desk_icons, &m_new_text, &m_new_folder, &m_open_bundle, &m_quit],
             )?;
 
-            let _tray = TrayIconBuilder::new()
-                .icon(app.default_window_icon().unwrap().clone())
-                .tooltip("DeskAura 桌面整理 (点击图标打开设置)")
+            // 默认窗口图标在个别精简镜像 / 资源打包异常时可能缺失；
+            // 托盘图标是可选装饰，缺了就退化为无图标托盘，绝不能让启动 panic。
+            let mut tray_builder = TrayIconBuilder::new()
+                .tooltip("DeskAura 桌面整理 (点击图标打开设置)");
+            if let Some(icon) = app.default_window_icon() {
+                tray_builder = tray_builder.icon(icon.clone());
+            }
+            let _tray = tray_builder
                 .menu(&tray_menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open_settings" => {
@@ -343,6 +352,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::get_desktop_items,
             commands::get_folder_items,
+            commands::search_all,
             commands::pick_folder,
             commands::open_item,
             commands::open_as_admin,
@@ -351,6 +361,7 @@ fn main() {
             commands::delete_item_permanent,
             commands::reveal_in_explorer,
             commands::move_item_to_folder,
+            commands::find_move_conflict,
             file_actions::copy_files_to_clipboard,
             file_actions::get_clipboard_files,
             file_actions::paste_clipboard_files,

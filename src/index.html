@@ -265,10 +265,67 @@
         <button class="btn-solid btn-save" id="btn-box-rename-confirm" type="button">确定</button>
       </div>
     </div>
+
+    <!-- 同名冲突：移动文件到目录时目标已存在同名项 -->
+    <div class="diy-modal" id="conflict-modal" style="display:none; width:400px;">
+      <h3>⚠️ 同名冲突</h3>
+      <div class="confirm-body" id="conflict-body"></div>
+      <div class="diy-hint">「保留两者」会自动改成「原名 (2)」；「全部覆盖」对本次剩余冲突不再询问。</div>
+      <div class="modal-footer" style="justify-content:flex-end; flex-wrap:wrap; gap:6px;">
+        <button class="btn-solid btn-cancel" id="btn-conflict-skip" type="button">跳过</button>
+        <button class="btn-solid btn-cancel" id="btn-conflict-rename" type="button">保留两者</button>
+        <button class="btn-solid btn-danger" id="btn-conflict-overwrite" type="button">覆盖</button>
+        <button class="btn-solid btn-danger" id="btn-conflict-all" type="button">全部覆盖</button>
+      </div>
+    </div>
+
+    <!-- 批量重命名 -->
+    <div class="diy-modal" id="batch-rename-modal" style="display:none; width:440px;">
+      <h3>🏷️ 批量重命名</h3>
+      <div class="diy-hint" id="batch-rename-count"></div>
+      <div class="seg-group" id="batch-rename-mode" style="margin-bottom:10px;">
+        <button class="seg-btn active" data-mode="seq" type="button">序号命名</button>
+        <button class="seg-btn" data-mode="replace" type="button">查找替换</button>
+      </div>
+      <div id="batch-seq-row">
+        <div class="form-row">
+          <label>基础名称</label>
+          <input class="diy-input" id="batch-seq-base" placeholder="例如：项目截图" />
+        </div>
+        <div class="diy-pair">
+          <div class="diy-field">
+            <div class="diy-field-top"><span>起始序号</span></div>
+            <input class="diy-input" id="batch-seq-start" type="number" min="0" value="1" />
+          </div>
+          <div class="diy-field">
+            <div class="diy-field-top"><span>序号位数</span></div>
+            <input class="diy-input" id="batch-seq-pad" type="number" min="1" max="4" value="2" />
+          </div>
+        </div>
+        <div class="form-row-inline"><span>保留原扩展名</span><input type="checkbox" id="batch-seq-keep-ext" checked /></div>
+      </div>
+      <div id="batch-replace-row" style="display:none;">
+        <div class="form-row">
+          <label>查找</label>
+          <input class="diy-input" id="batch-find" placeholder="要替换的文本" />
+        </div>
+        <div class="form-row">
+          <label>替换为</label>
+          <input class="diy-input" id="batch-replace" placeholder="留空则删除匹配内容" />
+        </div>
+        <div class="form-row-inline"><span>使用正则表达式</span><input type="checkbox" id="batch-regex" /></div>
+      </div>
+      <div class="diy-hint" id="batch-rename-preview"></div>
+      <div class="modal-footer" style="justify-content:flex-end;">
+        <button class="btn-solid btn-cancel" id="btn-batch-cancel" type="button">取消</button>
+        <button class="btn-solid btn-save" id="btn-batch-confirm" type="button">开始重命名</button>
+      </div>
+    </div>
   </div>
 
   <div id="ctx-menu"></div>
 
+<script src="js/modules.js"></script>
 <script src="pinyin.js"></script>
 <script src="js/state.js"></script>
 <script src="js/layout.js"></script>
@@ -279,6 +336,7 @@
 <script src="js/modals.js"></script>
 <script src="js/box-rename.js"></script>
 <script src="js/context-menu.js"></script>
+<script src="js/undo.js"></script>
 <script src="js/toolbar.js"></script>
 <script src="js/main.js"></script>
 </body>

@@ -11,6 +11,21 @@ permissions:
   contents: read
 
 jobs:
+  frontend-lint:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      # 零依赖：语法 / 加载清单 / 重复顶层声明 / 模块契约 / 调试残留
+      - name: Lint frontend
+        run: node tests/frontend/lint.js
+
   clippy-and-test:
     runs-on: windows-latest
     defaults:

@@ -2,6 +2,8 @@
 // 由 index.html 的内联脚本按原顺序拆出；各段共享同一个全局作用域，必须按 index.html 里的顺序加载。
 // 行内容保持原样（含两格缩进），因为跨行模板字符串对空白敏感。
 
+  declareModule('drag-select', ['state', 'layout', 'undo']);
+
   // ================= 盒内框选多选（Lasso） =================
   function startBoxLassoSelect(e, box, bodyEl) {
     if (e.button !== 0 || e.target.closest('.icon-card')) return;
@@ -110,9 +112,20 @@
         document.querySelectorAll('.icon-card').forEach(c => {
           if (dragPaths.includes(c.dataset.path)) c.classList.add('dragging-source');
         });
-        ghostIcon.innerHTML = item.icon_data
-          ? `<img style="width:40px;height:40px;object-fit:contain;" src="${item.icon_data}" />`
-          : `<span style="font-size:28px;">${getFallbackGlyph(item)}</span>`;
+        // 用 DOM 而不是 innerHTML：图标 data URL 与兜底字符都通过属性 / textContent 写入，
+        // 避免内容里出现引号或尖括号时把幽灵图标模板拆坏
+        ghostIcon.textContent = '';
+        if (item.icon_data) {
+          const img = document.createElement('img');
+          img.style.cssText = 'width:40px;height:40px;object-fit:contain;';
+          img.src = item.icon_data;
+          ghostIcon.appendChild(img);
+        } else {
+          const span = document.createElement('span');
+          span.style.fontSize = '28px';
+          span.textContent = getFallbackGlyph(item);
+          ghostIcon.appendChild(span);
+        }
         ghostBadge.textContent = isBatch ? `已选 ${dragPaths.length} 个项目` : item.name;
         ghost.style.display = 'flex';
       }
@@ -180,20 +193,15 @@
         const targetBoxId = finalCard.dataset.boxId;
 
         if (isDir && invoke) {
-          let movedCount = 0;
-          for (const p of dragPaths) {
-            if (p === targetPath) continue;
-            try {
-              await invoke('move_item_to_folder', { srcPath: p, targetDir: targetPath });
-              movedCount++;
-            } catch (_) {}
-          }
-          if (movedCount > 0) {
-            showToast(`已将 ${movedCount} 个项目移入「${targetName}」`);
+          const toMove = dragPaths.filter(p => p !== targetPath);
+          const r = await movePathsWithConflict(toMove, targetPath);
+          if (r.moved.length > 0) {
+            showToast(`已将 ${r.moved.length} 个项目移入「${targetName}」`
+              + (r.skipped.length ? `，${r.skipped.length} 项跳过` : ''));
             clearSelection();
             await init();
           } else {
-            showToast('移入文件夹失败');
+            showToast('移入文件夹失败：' + (r.error || '没有项目被移动'));
           }
           return;
         }
@@ -218,25 +226,20 @@
           if (targetBox.portalPath) {
             if (invoke) {
               const destDir = getActivePortalDir(targetBox);
-              let movedCount = 0;
-              for (const p of dragPaths) {
-                try {
-                  await invoke('move_item_to_folder', { srcPath: p, targetDir: destDir });
-                  movedCount++;
-                } catch (_) {}
-              }
-              if (movedCount > 0) {
-                showToast(`已将 ${movedCount} 个项目移入「${targetBox.title}」`);
+              const r = await movePathsWithConflict(dragPaths, destDir);
+              if (r.moved.length > 0) {
+                showToast(`已将 ${r.moved.length} 个项目移入「${targetBox.title}」`
+                  + (r.skipped.length ? `，${r.skipped.length} 项跳过` : ''));
                 clearSelection();
                 await init();
               } else {
-                showToast('移入传送门失败');
+                showToast('移入传送门失败：' + (r.error || '没有项目被移动'));
               }
             }
           } else {
-            dragPaths.forEach(p => { manualMap[p] = targetBox.id; });
+            const n = classifyPathsToBox(dragPaths, targetBox.id);
             saveState();
-            showToast(isBatch ? `已将 ${dragPaths.length} 个项目移至「${targetBox.title}」` : `已移至「${targetBox.title}」`);
+            if (n > 0) showToast(isBatch ? `已将 ${dragPaths.length} 个项目移至「${targetBox.title}」` : `已移至「${targetBox.title}」`);
             renderDesktop(document.getElementById('search-input').value);
           }
           return;

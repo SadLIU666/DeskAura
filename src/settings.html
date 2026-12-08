@@ -840,21 +840,35 @@
       });
       const sub = document.getElementById('sub-hotkeys');
       if (sub) {
-        sub.innerHTML =
-          `<span class="kbd">${hotkeyCfg.peek || '未设置'}</span>顶层呼出 ` +
-          `<span class="kbd">${hotkeyCfg.search || '未设置'}</span>全局搜索 ` +
-          `<span class="kbd">${hotkeyCfg.boxes || '未设置'}</span>显隐盒子`;
+        // 快捷键组合来自用户配置 / 后端读取，一律用 textContent 写入，
+        // 避免组合里出现 < > 等字符时被当成 HTML 解析
+        const entries = [['peek', '顶层呼出'], ['search', '全局搜索'], ['boxes', '显隐盒子']];
+        sub.textContent = '';
+        entries.forEach(([key, label]) => {
+          const kbd = document.createElement('span');
+          kbd.className = 'kbd';
+          kbd.textContent = hotkeyCfg[key] || '未设置';
+          sub.appendChild(kbd);
+          sub.appendChild(document.createTextNode(label + ' '));
+        });
       }
     }
 
     function setHotkeyStatus(failed) {
       lastFailed = failed || [];
       if (!hotkeyStatus) return;
+      hotkeyStatus.textContent = '';
+      const dot = document.createElement('span');
       if (lastFailed.length === 0) {
-        hotkeyStatus.innerHTML = '<span class="dot ok"></span>全部可用';
+        dot.className = 'dot ok';
+        hotkeyStatus.appendChild(dot);
+        hotkeyStatus.appendChild(document.createTextNode('全部可用'));
         hotkeyStatus.className = 'c-sub ok';
       } else {
-        hotkeyStatus.innerHTML = '<span class="dot err"></span>' + lastFailed.map(a => HK_LABELS[a] || a).join(' / ') + ' 注册失败';
+        dot.className = 'dot err';
+        hotkeyStatus.appendChild(dot);
+        const labels = lastFailed.map(a => HK_LABELS[a] || a).join(' / ');
+        hotkeyStatus.appendChild(document.createTextNode(labels + ' 注册失败'));
         hotkeyStatus.className = 'c-sub err';
       }
     }
