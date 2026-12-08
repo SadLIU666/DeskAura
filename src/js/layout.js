@@ -182,10 +182,14 @@
       if (!changed) break;
     }
 
-    // 兜底：任何残余重叠都不允许落盘，直接退回上一次的合法尺寸
+    // 兜底：任何残余重叠都不允许落盘。
+    // 旧版这里退回「上一次的尺寸」，但状态本身可能就是重合的（老版本存下的布局），
+    // 于是变成「只挡变更糟、不纠正已有重合」——实测把已重合的盒子拉大时仍然重合。
+    // 现在直接按邻居边界收缩到真正不压住任何人。
     if (hasAnyOverlap({ x: box.x, y: box.y, w, h }, box.id, BOX_MARGIN)) {
-      w = Math.max(MIN_W, Math.min(w, baseW));
-      h = Math.max(MIN_H, Math.min(h, baseH));
+      const fit = maxSizeWithoutOverlap(box.x, box.y, w, h, box.id);
+      w = Math.min(w, fit.w);
+      h = Math.min(h, fit.h);
     }
     return { w: Math.round(w), h: Math.round(h) };
   }
@@ -222,46 +226,156 @@
     return { w: target.w, h: target.h, clamped: target.w < rawW - 1 || target.h < rawH - 1 };
   }
 
-  // 为新建盒子或新开启的功能格子寻找不与任何现有盒子重合的空位
-  function findFreeSpotForBox(w, h, prefX = 40, prefY = 64, ignoreId = null) {
-    const start = clampCoordsToScreen(prefX, prefY, w, h);
-    if (!boxCollisionEnabled || !hasAnyOverlap({ x: start.x, y: start.y, w, h }, ignoreId, BOX_MARGIN)) {
-      return start;
+  // 候选位置与所有邻居的重叠面积（0 = 完全空位）
+  function overlapAreaAt(x, y, w, h, ignoreId) {
+    let area = 0;
+    for (const o of getActiveOtherBoxes(ignoreId)) {
+      const r = getBoxBounds(o);
+      const ox = Math.min(x + w, r.x + r.w) - Math.max(x, r.x);
+      const oy = Math.min(y + h, r.y + r.h) - Math.max(y, r.y);
+      if (ox > 0 && oy > 0) area += ox * oy;
     }
-    const step = 28;
-    const maxX = Math.max(16, window.innerWidth - w - 16);
-    const maxY = Math.max(64, window.innerHeight - h - 16);
-    // 优先从右侧/空白网格扫描
-    for (let y = 64; y <= maxY; y += step) {
-      for (let x = 24; x <= maxX; x += step) {
-        if (!hasAnyOverlap({ x, y, w, h }, ignoreId, BOX_MARGIN)) {
-          return { x, y };
-        }
-      }
-    }
-    return start;
+    return area;
   }
 
-  // 启动或分辨率变化时自动解开任何已重合的盒子
+  // 在 (x,y) 放 w×h 时不被任何邻居压住的最大尺寸（只收缩，绝不放大）
+  function maxSizeWithoutOverlap(x, y, w, h, ignoreId, minW = 180, minH = 120) {
+    let outW = w, outH = h;
+    for (const o of getActiveOtherBoxes(ignoreId)) {
+      const r = getBoxBounds(o);
+      if (r.y < y + outH + BOX_MARGIN && r.y + r.h + BOX_MARGIN > y && r.x >= x) {
+        outW = Math.min(outW, r.x - BOX_MARGIN - x);
+      }
+      if (r.x < x + outW + BOX_MARGIN && r.x + r.w + BOX_MARGIN > x && r.y >= y) {
+        outH = Math.min(outH, r.y - BOX_MARGIN - y);
+      }
+    }
+    return { w: Math.round(Math.max(minW, outW)), h: Math.round(Math.max(minH, outH)) };
+  }
+
+  // 候选落位坐标：直接把每个邻居的四条边界（加上安全间距）当候选，
+  // 比固定 28px 网格可靠 —— 网格会漏掉「刚好能塞进邻居旁边」的缝隙
+  function freeSpotCandidates(w, h, ignoreId) {
+    const xs = new Set([24]);
+    const ys = new Set([64]);
+    for (const o of getActiveOtherBoxes(ignoreId)) {
+      const r = getBoxBounds(o);
+      xs.add(r.x + r.w + BOX_MARGIN);
+      xs.add(r.x - w - BOX_MARGIN);
+      ys.add(r.y + r.h + BOX_MARGIN);
+      ys.add(r.y - h - BOX_MARGIN);
+    }
+    const maxX = window.innerWidth - w - 16;
+    const maxY = window.innerHeight - h - 16;
+    const out = [];
+    for (const y of ys) {
+      if (y < 64 || y > maxY) continue;
+      for (const x of xs) {
+        if (x < 24 || x > maxX) continue;
+        out.push({ x: Math.round(x), y: Math.round(y) });
+      }
+    }
+    return out;
+  }
+
+  // 给 w×h 找一个位置：先要「含间距也不重合」，退一步只要「真实不相交」
+  function placeRectFree(w, h, prefX, prefY, ignoreId) {
+    const start = clampCoordsToScreen(prefX, prefY, w, h);
+    if (!hasAnyOverlap({ x: start.x, y: start.y, w, h }, ignoreId, BOX_MARGIN)) return start;
+    const strict = freeSpotCandidates(w, h, ignoreId)
+      .filter(p => !hasAnyOverlap({ x: p.x, y: p.y, w, h }, ignoreId, BOX_MARGIN));
+    if (strict.length) {
+      strict.sort((a, b) => (Math.abs(a.x - start.x) + Math.abs(a.y - start.y)) - (Math.abs(b.x - start.x) + Math.abs(b.y - start.y)));
+      return strict[0];
+    }
+    const loose = freeSpotCandidates(w, h, ignoreId)
+      .filter(p => !hasAnyOverlap({ x: p.x, y: p.y, w, h }, ignoreId, 0));
+    if (loose.length) {
+      loose.sort((a, b) => (Math.abs(a.x - start.x) + Math.abs(a.y - start.y)) - (Math.abs(b.x - start.x) + Math.abs(b.y - start.y)));
+      return loose[0];
+    }
+    return null;
+  }
+
+  // 为新建盒子或新开启的功能格子寻找不与任何现有盒子重合的空位。
+  // 关键：找不到完全空位时返回「重叠面积最小」的位置，绝不返回原位 ——
+  // 旧版返回原位等于「放弃防重叠」，屏幕一挤就出现「新建格子直接压在已有格子上」
+  // 和「自愈没反应」（实测：756×488 视口下两个 340×300 的格子无处可放）。
+  function findFreeSpotForBox(w, h, prefX = 40, prefY = 64, ignoreId = null) {
+    const start = clampCoordsToScreen(prefX, prefY, w, h);
+    if (!boxCollisionEnabled) return start;
+    const spot = placeRectFree(w, h, prefX, prefY, ignoreId);
+    if (spot) return spot;
+
+    const step = 28;
+    const maxX = Math.max(24, window.innerWidth - w - 16);
+    const maxY = Math.max(64, window.innerHeight - h - 16);
+    let best = { x: start.x, y: start.y };
+    let bestArea = overlapAreaAt(start.x, start.y, w, h, ignoreId);
+    for (let y = 64; y <= maxY; y += step) {
+      for (let x = 24; x <= maxX; x += step) {
+        if (!hasAnyOverlap({ x, y, w, h }, ignoreId, BOX_MARGIN)) return { x, y };
+        const a = overlapAreaAt(x, y, w, h, ignoreId);
+        if (a < bestArea) { bestArea = a; best = { x, y }; }
+      }
+    }
+    return best;
+  }
+
+  // 位置 + 尺寸联合求解：实在放不下就等比收缩，直到能在邻居旁边找到位置。
+  // 覆盖「大盒子整个罩住小盒子」这种单靠移动或单靠收缩都无解的情况。
+  function placeBoxFree(b, ignoreId) {
+    const rect = getBoxBounds(b);
+    const minW = 180, minH = b.collapsed ? 42 : 120;
+    for (let i = 0; i <= 6; i++) {
+      const k = 1 - i * 0.15;
+      const w = Math.round(rect.w * k), h = Math.round(rect.h * k);
+      if (i > 0 && (w < minW || h < minH)) break;
+      const spot = placeRectFree(w, h, b.x, b.y, ignoreId);
+      if (spot) {
+        b.x = spot.x; b.y = spot.y;
+        if (w !== rect.w || h !== rect.h) { b.w = w; b.h = h; if (b.collapsed) b.collapsed = false; }
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // 启动或分辨率变化时自动解开任何已重合的盒子。
+  // 两个要点：
+  // 1) 只挪「后出现」的盒子（placed 里是已经安置好的），先建的盒子位置不动，
+  //    否则用户一重启就会看到自己摆了很久的格子被随机搬走；
+  // 2) 用「位置 + 尺寸联合求解」，屏幕挤的时候只挪位置会失败，
+  //    只缩尺寸又解决不了「邻居在左上方」这种收缩无解的情况。
   function deoverlapAllBoxes() {
     if (!boxCollisionEnabled) return false;
     let changed = false;
-    const placed = [];
-    for (const b of boxes) {
-      if (b.edgeDock) continue;
-      const rect = getBoxBounds(b);
-      const conflict = placed.some(p => rectsOverlap(rect, p, BOX_MARGIN));
-      if (conflict) {
-        const spot = findFreeSpotForBox(rect.w, rect.h, b.x, b.y, b.id);
-        if (spot.x !== b.x || spot.y !== b.y) {
-          b.x = spot.x;
-          b.y = spot.y;
-          changed = true;
-        }
+    for (let round = 0; round < 3; round++) {
+      let roundChanged = false;
+      const placed = [];
+      for (const b of boxes) {
+        if (b.edgeDock) continue;
+        const rect = getBoxBounds(b);
+        const conflict = placed.some(p => rectsOverlap(rect, p, BOX_MARGIN));
+        if (conflict && placeBoxFree(b, b.id)) roundChanged = true;
+        placed.push(getBoxBounds(b));
       }
-      placed.push(getBoxBounds(b));
+      changed = changed || roundChanged;
+      if (!roundChanged) break;
     }
     return changed;
+  }
+
+  // 当前是否还有盒子被真实压住（不含安全间距）——用于「屏幕确实放不下」时如实提示
+  function hasRealOverlap() {
+    for (let i = 0; i < boxes.length; i++) {
+      if (boxes[i].edgeDock) continue;
+      for (let j = i + 1; j < boxes.length; j++) {
+        if (boxes[j].edgeDock) continue;
+        if (rectsOverlap(getBoxBounds(boxes[i]), getBoxBounds(boxes[j]), 0)) return true;
+      }
+    }
+    return false;
   }
 
   function syncClipboardBackendState() {

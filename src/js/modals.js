@@ -386,6 +386,8 @@
         collapsed: false,
         edgeDock: ''
       });
+      // 同新建文件格子：位置只是「重叠最小」时，统一再解一次
+      deoverlapAllBoxes();
       saveState();
       syncClipboardBackendState();
       updateWidgetToggleCards();

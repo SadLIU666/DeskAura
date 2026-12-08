@@ -230,6 +230,14 @@
         ? { x: 0, y: 90 + (boxes.length % 4) * 36 }
         : findFreeSpotForBox(340, 300, 120 + (boxes.length % 4) * 36, 90 + (boxes.length % 4) * 36);
       boxes.push({ id: 'box_' + Date.now(), widgetType: 'files', title, icon, x: spot.x, y: spot.y, w: 340, h: 300, color: selectedColor, opacity, radius, iconSize: selectedIconSize, density: selectedDensity, gapX: selectedGapX, gapY: selectedGapY, hideLabels, locked: false, collapsed: false, edgeDock: wantEdgeDock ? 'left' : '', sortBy: 'manual', customOrder: [], exts, portalPath: pickedPortalPath });
+      // 屏幕挤的时候 findFreeSpotForBox 只能给出「重叠最小」的位置，
+      // 这里再统一解一次（必要时收缩尺寸），保证新建的格子不会压在别人身上
+      if (!wantEdgeDock) {
+        deoverlapAllBoxes();
+        if (hasRealOverlap()) {
+          showToast('屏幕已放不下更多格子：新格子已尽量错开，但仍与现有格子重叠，建议先缩小或贴边收起几个');
+        }
+      }
     }
     saveState(); gapBackup = null; diyBackup = null; closeModal(); await init();
   });

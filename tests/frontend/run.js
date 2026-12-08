@@ -13,6 +13,7 @@
  * 用法：
  *   node tests/frontend/run.js                     运行全部，与基线比对
  *   node tests/frontend/run.js --suite diy         只跑一个
+ *   node tests/frontend/run.js --show              打印每项实测值（新套件先看清基线用）
  *   node tests/frontend/run.js --update-baseline   用当前结果覆盖基线
  *
  * 可用环境变量 EDGE_PATH 指定 msedge.exe 的位置。
@@ -144,6 +145,7 @@ async function runSuite(edge, url) {
 async function main() {
   const args = process.argv.slice(2);
   const update = args.includes('--update-baseline');
+  const show = args.includes('--show');
   const only = args.includes('--suite') ? args[args.indexOf('--suite') + 1] : null;
 
   const edge = findEdge();
@@ -178,6 +180,9 @@ async function main() {
         continue;
       }
       collected[name] = out.result;
+      if (show) {
+        for (const k of Object.keys(out.result).sort()) console.log('    ' + k + ' = ' + out.result[k]);
+      }
       const expected = baseline[name];
       if (!expected) {
         console.log(out.result ? '无基线，共 ' + Object.keys(out.result).length + ' 项' : '无基线');

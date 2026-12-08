@@ -278,5 +278,20 @@
     "wire_noRawWrite": "true",
     "checked": "34",
     "failed": "none"
+  },
+  "overlap": {
+    "1_changed": "true",
+    "1_real": "none",
+    "1_gap": "none",
+    "1_A_untouched": "true",
+    "2_drag_real": "false",
+    "3_grow_real": "none",
+    "4_before": "A+B",
+    "4_after": "none",
+    "5_first_stays": "true",
+    "5_real": "none",
+    "6_real": "A+C",
+    "6_flag": "true",
+    "failed": "none"
   }
 }
