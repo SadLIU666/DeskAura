@@ -4,9 +4,19 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.16_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.16/DeskAura_0.7.16_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.16_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.16/DeskAura_0.7.16_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.17_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.17/DeskAura_0.7.17_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.17_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.17/DeskAura_0.7.17_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.17 更新内容（撤销与冲突处理 + 命令面板 + 工程模块化）
+
+- **文件操作可撤销**：归类、移动到文件夹、重命名、新建都会进入撤销栈，`Ctrl+Z` 一键回退；撤销移动失败时会提示原位置不可用，不会静默失败
+- **同名冲突不再靠猜**：移动 / 归类到已存在同名文件时弹窗选择「跳过 / 保留两者 / 覆盖 / 全部覆盖」，覆盖类操作必须明确点击，ESC 或点空白按「跳过」处理，绝不静默覆盖
+- **批量重命名**：多选后右键「批量重命名」，支持统一序号（前缀、起始值、补零、保留扩展名）与查找替换（可选正则），执行前实时预览并校验空名 / 非法字符 / 批内重名
+- **搜索框命令面板**：输入即分组列出开始菜单应用、桌面文件、传送门文件、最近使用，`↑↓` 选择、`Enter` 打开、`Esc` 关闭；输入 `>` 进入命令模式（设置、整理、新建文件 / 文件夹、隐藏原图标、刷新、退出）
+- **工程结构**：后端 `commands.rs`（千余行）按职责拆为 `commands/{files,scan,window,system,dialog,autostart}` 模块；前端 13 个脚本统一 `declareModule` 声明依赖并在启动时校验，漏加载 / 顺序错会立即报错，而不是某个功能莫名失效
+- **零依赖检查进 CI**：新增 `tests/frontend/lint.js`（语法检查、加载清单、重复顶层声明、模块契约、调试残留），与 `cargo clippy -D warnings`、`cargo test` 一起在每次 push 时运行
+- **安全与启动稳健性**：用户输入 / 快捷键组合写入 `innerHTML` 前统一转义（快捷键状态改用 `textContent`）；启动期主窗口或托盘图标缺失不再 `unwrap` panic，改为给出可读错误；补充 MIT LICENSE
 
 ## v0.7.16 更新内容（「点彻底删除没反应」根治 + 失败一律可见）
 
