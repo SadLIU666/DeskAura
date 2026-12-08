@@ -25,6 +25,7 @@ struct MouseCtx {
     tx: mpsc::Sender<MouseMsg>,
     rects: Arc<Mutex<Vec<HitRect>>>,
     interacting: Arc<AtomicBool>,
+    peeking: Arc<AtomicBool>,
 }
 
 static MOUSE_CTX: OnceLock<MouseCtx> = OnceLock::new();
@@ -87,7 +88,13 @@ fn hit_test(ctx: &MouseCtx, rel_x: f64, rel_y: f64) -> Option<bool> {
 }
 
 fn handle_move(ctx: &MouseCtx, pt: &POINT) {
-    if ctx.interacting.load(Ordering::SeqCst) {
+    // 交互（弹窗）、顶部呼出（Peek）或右键菜单打开期间整窗必须可点：
+    // 这些状态下命中矩形可能被清空或存在换算偏差，若仍按「不在命中区就穿透」
+    // 处理，鼠标一动窗口就变透明 —— 菜单、确认框看得见却点不动。
+    if ctx.interacting.load(Ordering::SeqCst)
+        || ctx.peeking.load(Ordering::SeqCst)
+        || MENU_OPEN.load(Ordering::SeqCst)
+    {
         if DESIRED_IGNORE.swap(false, Ordering::SeqCst) {
             notify_worker(ctx);
         }
@@ -198,11 +205,25 @@ pub fn set_context_menu_open(open: bool, rect: Option<Vec<f64>>) {
             }
         }
         MENU_OPEN.store(true, Ordering::SeqCst);
+        // 菜单可能落在任何位置：命中矩形 / DPI 换算一旦有偏差，点击就会穿到
+        // 底层桌面，表现成「菜单看得见、点哪都没反应」。打开期间强制整窗可点，
+        // 收菜单交给钩子或前端捕获监听处理。
+        force_interactive();
     } else {
         MENU_OPEN.store(false, Ordering::SeqCst);
         MENU_W.store(0, Ordering::Relaxed);
         MENU_H.store(0, Ordering::Relaxed);
         LEFT_SUPPRESSED.store(false, Ordering::SeqCst);
+        force_recheck();
+    }
+}
+
+/// 立即把窗口切回可点状态，不等下一次鼠标移动。
+/// 用于弹窗、右键菜单、Peek 这些「整窗可见且必须响应点击」的状态。
+pub fn force_interactive() {
+    let Some(ctx) = MOUSE_CTX.get() else { return };
+    if DESIRED_IGNORE.swap(false, Ordering::SeqCst) {
+        notify_worker(ctx);
     }
 }
 
@@ -222,10 +243,11 @@ pub fn spawn_mouse_layer(
     win: WebviewWindow,
     rects: Arc<Mutex<Vec<HitRect>>>,
     interacting: Arc<AtomicBool>,
+    peeking: Arc<AtomicBool>,
 ) {
     let (tx, rx) = mpsc::channel::<MouseMsg>();
 
-    let _ = MOUSE_CTX.set(MouseCtx { tx, rects, interacting });
+    let _ = MOUSE_CTX.set(MouseCtx { tx, rects, interacting, peeking });
     refresh_geometry(&win);
 
     // worker：应用穿透状态 + 刷新几何缓存 + 转发菜单事件 + 钩子看门狗
@@ -295,4 +317,54 @@ pub fn spawn_mouse_layer(
             while GetMessageW(&mut msg, HWND::default(), 0, 0).as_bool() {}
         }
     });
+}
+
+#[cfg(test)]
+mod click_through_tests {
+    use super::*;
+
+    fn make_ctx(interacting: bool, peeking: bool, rects: Vec<HitRect>) -> MouseCtx {
+        let (tx, _rx) = mpsc::channel();
+        MouseCtx {
+            tx,
+            rects: Arc::new(Mutex::new(rects)),
+            interacting: Arc::new(AtomicBool::new(interacting)),
+            peeking: Arc::new(AtomicBool::new(peeking)),
+        }
+    }
+
+    // 回归：Peek / 弹窗（交互）期间命中区可能为空或光标在空白处，
+    // 窗口仍必须可点；否则鼠标一动就穿透，菜单与确认框「看得见点不动」。
+    #[test]
+    fn peek_and_interacting_keep_window_clickable() {
+        SCALE_BITS.store(1.0f64.to_bits(), Ordering::Relaxed);
+        POS_X.store(0, Ordering::Relaxed);
+        POS_Y.store(0, Ordering::Relaxed);
+        let pt = POINT { x: 900, y: 900 };
+
+        DESIRED_IGNORE.store(true, Ordering::SeqCst);
+        handle_move(&make_ctx(false, true, Vec::new()), &pt);
+        assert!(!DESIRED_IGNORE.load(Ordering::SeqCst), "Peek 期间必须可点");
+
+        DESIRED_IGNORE.store(true, Ordering::SeqCst);
+        handle_move(&make_ctx(true, false, Vec::new()), &pt);
+        assert!(!DESIRED_IGNORE.load(Ordering::SeqCst), "弹窗期间必须可点");
+
+        // 菜单打开期间即使命中矩形缺失/有偏差也必须可点
+        DESIRED_IGNORE.store(true, Ordering::SeqCst);
+        MENU_OPEN.store(true, Ordering::SeqCst);
+        handle_move(&make_ctx(false, false, Vec::new()), &pt);
+        assert!(!DESIRED_IGNORE.load(Ordering::SeqCst), "菜单打开期间必须可点");
+        MENU_OPEN.store(false, Ordering::SeqCst);
+
+        // 普通桌面模式：光标离开命中矩形后恢复穿透
+        DESIRED_IGNORE.store(false, Ordering::SeqCst);
+        let outside = make_ctx(
+            false,
+            false,
+            vec![HitRect { x: 0.0, y: 0.0, width: 10.0, height: 10.0 }],
+        );
+        handle_move(&outside, &pt);
+        assert!(DESIRED_IGNORE.load(Ordering::SeqCst), "空白桌面应穿透");
+    }
 }

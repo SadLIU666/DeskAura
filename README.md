@@ -4,9 +4,16 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.17_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.17/DeskAura_0.7.17_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.17_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.17/DeskAura_0.7.17_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.18_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.18/DeskAura_0.7.18_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.18_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.18/DeskAura_0.7.18_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.18 更新内容（修复：顶部呼出 / 右键菜单「看得见点不动」）
+
+- **修复彻底删除等菜单项点了没反应**：右键菜单打开期间强制整窗可点，不再依赖命中矩形与 DPI 换算；即使菜单落在盒子外或刚好压到屏幕边缘，点击也会正常送到菜单项，不再穿到底层桌面
+- **修复顶部呼出（Peek）模式下无法点击**：之前进入 Peek 后命中区会被清空，鼠标一动窗口就变回穿透状态，盒子、菜单全都点不动；现在 Peek 期间始终可点
+- **弹窗响应更快**：确认框、重命名、外观面板打开时立即切换为可点，关闭后按命中区恢复穿透，不用再等鼠标先动一下
+- **补充回归测试**：覆盖 Peek / 弹窗 / 右键菜单三种状态的穿透判定，防止再次退化
 
 ## v0.7.17 更新内容（撤销与冲突处理 + 命令面板 + 工程模块化）
 

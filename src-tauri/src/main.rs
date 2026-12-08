@@ -238,6 +238,7 @@ fn main() {
                     window.clone(),
                     Arc::clone(&hit_rects_for_thread),
                     Arc::clone(&interacting_for_thread),
+                    Arc::clone(&peeking_for_thread),
                 );
             }
 

@@ -21,6 +21,9 @@ pub fn set_peek_mode(window: tauri::WebviewWindow, peek: bool, state: State<AppS
     if let Ok(raw_hwnd) = window.hwnd() {
         set_window_peek_mode(HWND(raw_hwnd.0), peek);
     }
+    // 立即按新状态重算穿透：进入 Peek 后命中区被清空，若不马上切回可点，
+    // 鼠标一动整窗就会变透明，盒子/菜单都点不动。
+    crate::mouse_hook::force_recheck();
     if peek {
         let _ = window.set_focus();
     }
@@ -72,6 +75,13 @@ pub fn get_native_desktop_icons_hidden(state: State<AppState>) -> bool {
 #[tauri::command]
 pub fn set_interacting(active: bool, state: State<AppState>) {
     state.is_interacting.store(active, Ordering::SeqCst);
+    // 弹窗打开时立刻整窗可点，关闭时按命中区恢复穿透。
+    // 只改标志位的话要等下一次鼠标移动才生效，弹窗按钮可能第一下点不动。
+    if active {
+        crate::mouse_hook::force_interactive();
+    } else {
+        crate::mouse_hook::force_recheck();
+    }
 }
 
 #[tauri::command]
