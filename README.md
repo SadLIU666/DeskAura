@@ -4,9 +4,21 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.19_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.19/DeskAura_0.7.19_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.19_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.19/DeskAura_0.7.19_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.20_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.20/DeskAura_0.7.20_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.20_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.20/DeskAura_0.7.20_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.20 更新内容（渲染与命中区性能 + 特效等级 + 布局预设）
+
+- **渲染改为增量更新**：搜索框每敲一个字、中文输入法一次上屏、待办勾选都不再把整个桌面重建一遍。盒子按 id、图标卡按路径复用，只在内容真的变了时才写 DOM；盒内滚动位置也不会再被重置
+- **图标增量回传**：桌面任何一个文件变动都重发全部 base64 图标（几 MB 的 IPC）是每次刷新卡一下的元凶。现在只回传变动项，其余由前端缓存补齐
+- **命中区上报合并去重**：一次拖拽以前会连着触发多次全量测量 + 多次 IPC，现在同一事件循环内合并为一次，内容没变不再重复推送；盒子追光高光也不再每帧强制同步布局
+- **新增特效等级**：设置 → 外观 →「特效等级」可在完整毛玻璃 / 模糊减半 / 关闭模糊与流光之间切换，4K 屏、核显与多屏卡顿时直接调低即可
+- **缩放盒子时不再掉帧**：原生缩放期间临时关闭毛玻璃采样，松手立刻恢复
+- **图标悬浮提示重做**：原生 tooltip 会整块盖住相邻图标，现在改成跟随卡片的小提示条，优先显示在上方
+- **多显示器工作区修正**：窗口铺满虚拟屏幕时不再只按单台显示器的工作区夹取，避免副屏底部被任务栏裁掉
+- **布局预设与撤销**：设置 → 窗口与交互新增「布局预设」（等宽网格 / 阶梯错位 / 单列堆叠）与「撤销上次布局调整」；分辨率变化时的自动迁移也会先存快照，迁移不理想可一键退回
+- **清理图标缓存更彻底**：工具条「清理缓存并刷新」现在同时清掉前端图标缓存，避免后端以为图标没变而不再重发
 
 ## v0.7.19 更新内容（诊断日志 + 工程校验 + 交互健壮性）
 
