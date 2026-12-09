@@ -26,7 +26,8 @@ jobs:
       - name: Build and create release
         uses: tauri-apps/tauri-action@v0
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # 优先用带 contents:write 的经典令牌；没配就退回 GITHUB_TOKEN
+          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
@@ -41,6 +42,19 @@ jobs:
             完整说明见仓库 README。
           releaseDraft: false
           prerelease: false
+
+      # 发布失败（比如创建 Release 被拒）时把安装包留档，方便手动补发
+      - name: 打包产物留档（仅失败时）
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deskaura-bundle-${{ github.ref_name }}
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/nsis/*.sig
+            src-tauri/target/release/bundle/msi/*.msi
+            src-tauri/target/release/bundle/msi/*.sig
+          retention-days: 7
 
   # 发版后自动回填 winget 清单：版本号、下载地址与安装包 SHA256 一次同步，
   # 省掉每次手动下载安装包算哈希再提交的一步。
