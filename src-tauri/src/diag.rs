@@ -133,9 +133,16 @@ pub fn export_diag_log() -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
+
+    /// 两个用例共用同一份全局环形缓冲，并行跑会互相挤掉对方的行
+    /// （CI 上出现过 log_lines_carry_tag_and_message 读到另一个用例的 "line N"），
+    /// 这里用一把测试专用锁把两者串行化。
+    static LOG_TEST_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn log_keeps_memory_buffer_bounded() {
+        let _guard = LOG_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for i in 0..(MEM_LINES + 50) {
             log("test", format!("line {i}"));
         }
@@ -147,6 +154,7 @@ mod tests {
 
     #[test]
     fn log_lines_carry_tag_and_message() {
+        let _guard = LOG_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         log("unit", "穿透 -> 可点");
         let last = recent_lines().pop().expect("应至少有一行");
         assert!(last.contains("[unit]"), "应带模块标签：{last}");
