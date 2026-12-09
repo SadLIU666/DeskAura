@@ -93,11 +93,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
       - name: Install cargo-deny
         uses: taiki-e/install-action@cargo-deny
 
+      # taiki-e/install-action 没有 cargo-outdated 这个工具名，只能自己装
       - name: Install cargo-outdated
-        uses: taiki-e/install-action@cargo-outdated
+        run: cargo install cargo-outdated --locked
 
       - name: cargo deny（许可证 / 来源 / 重复依赖）
         run: cargo deny check licenses bans sources
