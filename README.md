@@ -4,9 +4,18 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.22_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.22/DeskAura_0.7.22_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.22_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.22/DeskAura_0.7.22_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.23_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.23/DeskAura_0.7.23_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.23_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.23/DeskAura_0.7.23_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.23 更新内容（两侧按位置分边 + 网格吸附 + 性能埋点）
+
+- **「两侧」预设按当前位置分边**：中心线左侧的盒子留在左边、右侧的去右边，各自按原有上下顺序堆叠；某一侧为空时退回按顺序交替分配
+- **新增网格吸附**（默认关）：拖动或缩放松手时，位置与尺寸对齐到 8px 网格，手摆也能整齐
+- **保留尺寸排布溢出时自动压缩间距**：依次尝试标准 / 10 / 6px 间距，仍放不下才提示，不会把盒子挤出屏幕
+- **状态写入减负**：首次立即落盘，200ms 内的连续改动合并成一次写入；拓扑快照移出热路径，页面卸载时补齐
+- **性能埋点**：扫描 / 首屏渲染耗时与图标回传量写入诊断日志，排查卡顿有数据可看
+- **依赖体检**：CI 新增 cargo deny 与 cargo outdated 报告（只报告不拦截）
 
 ## v0.7.22 更新内容（排列不再改尺寸 + 两侧留空排法 + 菜单键盘可操作）
 
