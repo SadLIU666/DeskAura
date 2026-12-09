@@ -42,7 +42,8 @@ pub fn watch_directories(extra_dirs: Vec<String>, state: State<AppState>) {
 }
 
 /// 手动刷新桌面快捷方式图标（设置页「清理图标缓存」按钮调用）
-#[tauri::command]
+/// 逐个重写 .lnk 的图标项，放到线程池，别让主线程在按钮点下去之后僵住。
+#[tauri::command(async)]
 pub fn refresh_shortcut_icons() -> usize {
     crate::shortcut::refresh_deskaura_shortcuts()
 }
@@ -159,14 +160,16 @@ pub fn write_clipboard_text(text: String) -> Result<(), String> {
     write_clipboard_unicode_text(&text)
 }
 
-#[tauri::command]
+/// 抽壁纸主色要走 Shell 缩略图 + GDI 取像素，属于 IO/CPU 活，不该占主线程。
+#[tauri::command(async)]
 pub fn get_wallpaper_tint() -> Option<WallpaperTint> {
     extract_wallpaper_tint()
 }
 
 /// 读取剪贴板图片缓存目录内的 PNG 并返回 data URL（前端缩略图展示用）。
 /// 路径校验：只允许 clip_images 目录，防止被当作任意文件读取。
-#[tauri::command]
+/// 截图动辄几 MB，读盘 + base64 都放线程池。
+#[tauri::command(async)]
 pub fn read_clip_image_base64(path: String) -> Result<String, String> {
     let base = dirs::config_dir()
         .ok_or("无法获取配置目录")?

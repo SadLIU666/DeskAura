@@ -309,7 +309,8 @@ fn capture_clipboard_image() -> Option<(String, u64)> {
 
 /// 把缓存目录里的 PNG 图片写回系统剪贴板（PNG → 32bpp CF_DIB）。
 /// 路径校验：只允许读 clip_images 目录内的文件，防止被当任意文件读取。
-#[tauri::command]
+/// 解码 PNG + 逐像素转 CF_DIB 很吃 CPU，必须离开主线程。
+#[tauri::command(async)]
 pub fn write_clipboard_image_file(path: String) -> Result<(), String> {
     let dir = clip_images_dir().ok_or("无法创建图片缓存目录")?;
     let canonical = PathBuf::from(&path)

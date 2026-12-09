@@ -92,12 +92,19 @@ fn scan_directories(dirs_to_scan: Vec<PathBuf>, state: &State<AppState>) -> Vec<
         for (i, e) in entries.iter().enumerate() {
             let mut hit = None;
             if e.modified > 0 {
-                if let Some(cached) = cache.get(&e.path_str) {
+                let mut stale = false;
+                if let Some(cached) = cache.get_mut(&e.path_str) {
                     if cached.modified == e.modified {
                         hit = Some(cached.data.clone());
+                        // 命中也要刷新 touched：落盘裁剪按 touched 排序、启动时按 touched 做过期淘汰，
+                        // 只在重新抽取时更新会让天天在用的图标反而先被踢掉，下次又得重抽一遍
+                        cached.touched = state.cache_seq.fetch_add(1, Ordering::Relaxed);
                     } else {
-                        cache.remove(&e.path_str);
+                        stale = true;
                     }
+                }
+                if stale {
+                    cache.remove(&e.path_str);
                 }
             }
             if hit.is_some() {
@@ -166,7 +173,8 @@ fn scan_signature(items: &[DesktopItem]) -> String {
     format!("{:x}", h.finish())
 }
 
-#[tauri::command]
+/// 扫盘 + 抽图标是重活：同步命令会跑在主线程上，期间托盘菜单、两个窗口的 IPC 全部卡住。
+#[tauri::command(async)]
 pub fn get_desktop_items(
     known_signature: Option<String>,
     known_icons: Option<std::collections::HashMap<String, u64>>,
@@ -200,7 +208,7 @@ pub fn get_desktop_items(
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_folder_items(folder_path: String, state: State<AppState>) -> Vec<DesktopItem> {
     scan_directories(vec![PathBuf::from(folder_path)], &state)
 }
@@ -267,7 +275,8 @@ fn collect_matches(dir: &Path, q: &str, kind: &str, depth: usize, out: &mut Vec<
     }
 }
 
-#[tauri::command]
+/// 每次按键都会走一遍开始菜单递归遍历，同样不能占着主线程。
+#[tauri::command(async)]
 pub fn search_all(query: String, extra_dirs: Vec<String>) -> Vec<SearchHit> {
     let q = query.trim().to_lowercase();
     if q.is_empty() {

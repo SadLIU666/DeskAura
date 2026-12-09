@@ -103,6 +103,44 @@
   function createIconCard() {
     const card = document.createElement('div');
     card.className = 'icon-card';
+    // 键盘可达：Tab 能聚焦，Enter / 空格打开，方向键在同格图标之间移动。
+    // 聚焦即选中，这样 F2 重命名 / Delete 删除这些全局快捷键对键盘用户同样生效。
+    card.tabIndex = 0;
+    card.setAttribute('role', 'button');
+    card.addEventListener('keydown', (e) => {
+      const item = card.__item;
+      const box = card.__box;
+      if (!item || !box) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (item.is_dir && box.portalPath) {
+          navigatePortalSubdir(box, item.path);
+        } else if (invoke) {
+          invoke('open_item', { path: item.path })
+            .catch(err => showToast('打开失败：' + (err && err.message ? err.message : err)));
+        }
+        return;
+      }
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const scope = card.parentElement;
+        if (!scope) return;
+        const cards = Array.from(scope.querySelectorAll('.icon-card'));
+        const idx = cards.indexOf(card);
+        if (idx < 0 || cards.length < 2) return;
+        const step = (e.key === 'ArrowRight' || e.key === 'ArrowDown') ? 1 : -1;
+        const next = cards[(idx + step + cards.length) % cards.length];
+        if (next) next.focus();
+      }
+    });
+    card.addEventListener('focus', () => {
+      const item = card.__item;
+      if (!item || selectedPaths.has(item.path)) return;
+      selectedPaths.clear();
+      selectedPaths.add(item.path);
+      updateSelectionVisuals();
+    });
     card.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
       e.stopPropagation();
@@ -155,6 +193,7 @@
 
     if (card.dataset.path !== item.path) card.dataset.path = item.path;
     if (card.dataset.name !== item.name) card.dataset.name = item.name;
+    if (card.getAttribute('aria-label') !== item.name) card.setAttribute('aria-label', item.name);
     const isDir = item.is_dir ? '1' : '0';
     if (card.dataset.isDir !== isDir) card.dataset.isDir = isDir;
     if (card.dataset.boxId !== box.id) card.dataset.boxId = box.id;
@@ -169,6 +208,8 @@
       next.className = wantImg ? 'icon-img' : 'icon-glyph';
       if (wantImg) {
         next.alt = '';
+        // 异步解码：几十个 base64 图标同时上屏时不阻塞主线程的首次绘制
+        next.decoding = 'async';
         next.src = item.icon_data;
         card.__iconSrc = item.icon_data;
       } else {

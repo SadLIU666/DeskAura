@@ -365,7 +365,7 @@ unsafe fn pump_once() {
 
 // ===================== Tauri 命令 =====================
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn copy_files_to_clipboard(paths: Vec<String>, cut: bool) -> Result<usize, String> {
     write_file_drop(&paths, cut)
 }
@@ -401,7 +401,8 @@ fn paste_files_impl(target_dir: Option<String>) -> Result<usize, String> {
     Ok(clip.paths.len())
 }
 
-#[tauri::command]
+/// 读文件 + 写剪贴板都可能碰到慢盘/被占用的剪贴板，放线程池。
+#[tauri::command(async)]
 pub fn copy_text_file_content(path: String) -> Result<usize, String> {
     let meta = fs::metadata(&path).map_err(|e| e.to_string())?;
     if meta.len() > 512 * 1024 {
@@ -419,7 +420,8 @@ pub fn copy_text_file_content(path: String) -> Result<usize, String> {
 /// 实测 ShellExecuteW 走该动词在部分机器上直接返回 31（SE_ERR_NOASSOC，
 /// 系统没有登记这个动词），表现为点「属性」毫无反应。SHObjectProperties
 /// 是 Shell 官方给出的属性对话框入口，逐类型（含文件夹、快捷方式、邮件文件）都能弹。
-#[tauri::command]
+/// 必须 async：下面要等属性页线程回执（最长 2.5 秒），同步命令会把主线程一起拖住。
+#[tauri::command(async)]
 pub fn show_item_properties(path: String) -> Result<(), String> {
     let norm = path.replace('/', "\\");
     if !std::path::Path::new(&norm).exists() {
@@ -485,7 +487,8 @@ pub fn open_with_notepad(path: String) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+/// SPI_SETDESKWALLPAPER 带 SPIF_SENDCHANGE，会广播给所有窗口，可能阻塞几百毫秒。
+#[tauri::command(async)]
 pub fn set_desktop_wallpaper(path: String) -> Result<(), String> {
     let mut wide = wide_z(&path.replace('/', "\\"));
     unsafe {

@@ -341,13 +341,29 @@
   });
 
   // ===== 交互状态看门狗：拖拽 / 缩放 / 框选如果漏掉收尾，4 秒内自动恢复穿透 =====
-  setInterval(() => {
-    if (!invoke || modalOpen) return;
-    const lasso = document.getElementById('lasso-box');
-    const busy = document.querySelector('.fence-box.dragging, .icon-card.dragging-source')
-      || (lasso && lasso.style.display === 'block');
-    if (!busy) invoke('set_interacting', { active: false }).catch(() => {});
-  }, 4000);
+  // 只在按下鼠标之后才启用：拖拽必然从 mousedown 开始，空闲时没必要每 4 秒白跑一次 IPC。
+  // 一旦确认不在拖拽就立刻收尾并停表，下一次按下鼠标再重新启用。
+  let watchdogTimer = null;
+  let watchdogSawBusy = false;
+  function startInteractionWatchdog() {
+    if (watchdogTimer) return;
+    watchdogSawBusy = false;
+    watchdogTimer = setInterval(() => {
+      if (!invoke || modalOpen) return;
+      const lasso = document.getElementById('lasso-box');
+      const busy = document.querySelector('.fence-box.dragging, .icon-card.dragging-source')
+        || (lasso && lasso.style.display === 'block');
+      if (busy) {
+        watchdogSawBusy = true;
+        return;
+      }
+      clearInterval(watchdogTimer);
+      watchdogTimer = null;
+      if (watchdogSawBusy) invoke('set_interacting', { active: false }).catch(() => {});
+      watchdogSawBusy = false;
+    }, 4000);
+  }
+  window.addEventListener('mousedown', startInteractionWatchdog, true);
 
   // ===== Top-level Apple Liquid Glass 视觉选项、壁纸亮度自适应与隐私模式 =====
   let liquidOpts = {

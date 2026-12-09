@@ -154,12 +154,12 @@ body.peek-active #peek-backdrop { opacity: 1; pointer-events: auto; }
 .fence-title { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; letter-spacing: 0.3px; overflow: hidden; white-space: nowrap; flex: 1; min-width: 0; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55); }
 .fence-title-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tint-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; box-shadow: 0 0 8px currentColor; }
-.portal-back-btn { background: rgba(56, 189, 248, 0.22); border: 1px solid rgba(56, 189, 248, 0.42); color: #7dd3fc; font-size: 11px; padding: 2px 8px; border-radius: 99px; cursor: pointer; flex-shrink: 0; transition: all 0.18s var(--spring); }
+.portal-back-btn { background: rgba(56, 189, 248, 0.22); border: 1px solid rgba(56, 189, 248, 0.42); color: #7dd3fc; font-size: 11px; padding: 2px 8px; border-radius: 99px; cursor: pointer; flex-shrink: 0; transition: background 0.18s var(--spring), color 0.18s var(--spring), transform 0.18s var(--spring); }
 .portal-back-btn:hover { background: rgba(56, 189, 248, 0.38); color: #fff; transform: scale(1.04); }
 .fence-actions { display: flex; align-items: center; gap: 3px; flex-shrink: 0; }
 .fence-badge { font-size: 10px; padding: 0 6px; min-width: 17px; height: 16px; display: inline-flex; align-items: center; justify-content: center; border-radius: 99px; background: rgba(255, 255, 255, 0.11); border: 1px solid rgba(255, 255, 255, 0.1); color: var(--text-sub); }
 .fence-badge-inline { margin-left: 2px; flex-shrink: 0; opacity: 0.82; letter-spacing: 0.2px; }
-.hdr-btn { background: transparent; border: none; color: var(--text-sub); font-size: 12px; width: 24px; height: 24px; border-radius: 99px; cursor: pointer; display: flex; align-items: center; justify-content: center; opacity: 0.74; transition: all 0.18s var(--spring); }
+.hdr-btn { background: transparent; border: none; color: var(--text-sub); font-size: 12px; width: 24px; height: 24px; border-radius: 99px; cursor: pointer; display: flex; align-items: center; justify-content: center; opacity: 0.74; transition: opacity 0.18s var(--spring), background 0.18s var(--spring), color 0.18s var(--spring), transform 0.18s var(--spring); }
 .fence-box:hover .hdr-btn, .hdr-btn.active { opacity: 1; }
 .hdr-btn:hover { background: rgba(255, 255, 255, 0.16); color: #fff; transform: scale(1.08); }
 .hdr-btn:active { transform: scale(0.92); }
@@ -177,7 +177,7 @@ body.peek-active #peek-backdrop { opacity: 1; pointer-events: auto; }
 .w-input-row { display: flex; gap: 6px; align-items: center; }
 .w-input { flex: 1; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 9px; padding: 6px 10px; color: #fff; font-size: 12px; outline: none; user-select: text; }
 .w-input:focus { border-color: var(--accent); background: rgba(255, 255, 255, 0.12); }
-.w-btn { background: rgba(56, 189, 248, 0.22); border: 1px solid rgba(56, 189, 248, 0.36); color: #7dd3fc; border-radius: 9px; padding: 5px 10px; font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap; transition: all 0.16s var(--spring); }
+.w-btn { background: rgba(56, 189, 248, 0.22); border: 1px solid rgba(56, 189, 248, 0.36); color: #7dd3fc; border-radius: 9px; padding: 5px 10px; font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap; transition: background 0.16s var(--spring), border-color 0.16s var(--spring), color 0.16s var(--spring), transform 0.16s var(--spring); }
 .w-btn:hover { background: rgba(56, 189, 248, 0.35); color: #fff; }
 .w-btn:active { transform: scale(0.95); }
 .w-btn.subtle { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.14); color: var(--text-sub); }
@@ -188,7 +188,7 @@ body.peek-active #peek-backdrop { opacity: 1; pointer-events: auto; }
   padding: 8px 10px; border-radius: 11px;
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.1);
-  cursor: pointer; transition: all 0.16s ease;
+  cursor: pointer; transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
 }
 .clip-item:hover { background: rgba(255, 255, 255, 0.13); border-color: rgba(255, 255, 255, 0.22); transform: translateY(-1px); }
 .clip-item.pinned { border-color: rgba(56, 189, 248, 0.45); background: rgba(56, 189, 248, 0.1); }
@@ -205,10 +205,10 @@ body.peek-active #peek-backdrop { opacity: 1; pointer-events: auto; }
   padding: 7px 10px; border-radius: 10px;
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.09);
-  transition: all 0.16s ease;
+  transition: background 0.16s ease;
 }
 .todo-item:hover { background: rgba(255, 255, 255, 0.11); }
-.todo-chk { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid rgba(56, 189, 248, 0.75); display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; font-size: 10px; color: #0f172a; transition: all 0.18s var(--spring); }
+.todo-chk { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid rgba(56, 189, 248, 0.75); display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; font-size: 10px; color: #0f172a; transition: background 0.18s var(--spring), border-color 0.18s var(--spring); }
 .todo-item.done .todo-chk { background: #34d399; border-color: #34d399; }
 .todo-label { flex: 1; font-size: 12px; line-height: 1.35; word-break: break-all; }
 .todo-item.done .todo-label { text-decoration: line-through; opacity: 0.5; }
@@ -250,7 +250,7 @@ body.peek-active #peek-backdrop { opacity: 1; pointer-events: auto; }
   padding: 9px 11px; border-radius: 12px;
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.13);
-  cursor: pointer; transition: all 0.16s ease;
+  cursor: pointer; transition: background 0.16s ease, border-color 0.16s ease;
 }
 .widget-toggle-card:hover { background: rgba(255, 255, 255, 0.11); border-color: rgba(255, 255, 255, 0.24); }
 .widget-toggle-card.active { background: rgba(56, 189, 248, 0.16); border-color: rgba(56, 189, 248, 0.5); }
@@ -276,6 +276,9 @@ body.peek-active #peek-backdrop { opacity: 1; pointer-events: auto; }
   display: flex; flex-direction: column; align-items: center;
   padding: 7px 4px; border-radius: 12px; cursor: pointer;
   border: 1px solid transparent; position: relative;
+  /* 图标卡的布局/样式计算与外部隔离：改一张卡不会连带整格重排。
+     刻意不加 paint —— 图标的 drop-shadow 会溢出卡片外沿，paint 裁剪会把阴影切掉。 */
+  contain: layout style;
   transition: background 0.16s ease, border-color 0.16s ease, transform 0.2s var(--spring), box-shadow 0.18s ease;
 }
 .icon-card:hover {
@@ -285,6 +288,7 @@ body.peek-active #peek-backdrop { opacity: 1; pointer-events: auto; }
   transform: translateY(-2px);
 }
 .icon-card:active { transform: scale(0.94); }
+.icon-card:focus-visible { outline: 2px solid rgba(56, 189, 248, 0.85); outline-offset: 1px; }
 .icon-card.selected {
   background: linear-gradient(180deg, rgba(56, 189, 248, 0.26) 0%, rgba(56, 189, 248, 0.14) 100%);
   border-color: rgba(56, 189, 248, 0.78);
@@ -317,7 +321,7 @@ body.peek-active #peek-backdrop { opacity: 1; pointer-events: auto; }
   border: 1px solid rgba(255, 255, 255, 0.22);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, var(--rim-alpha));
   z-index: 1000;
-  transition: all 0.28s var(--spring);
+  transition: padding 0.28s var(--spring), border-color 0.28s var(--spring), box-shadow 0.28s var(--spring), opacity 0.28s var(--spring), transform 0.28s var(--spring);
 }
 #control-pill.auto-collapsed {
   padding: 6px 14px;
@@ -368,7 +372,7 @@ body.peek-active #peek-backdrop { opacity: 1; pointer-events: auto; }
   border: 1px solid rgba(255, 255, 255, 0.24);
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, var(--rim-alpha));
   display: flex; align-items: center; gap: 8px; opacity: 0;
-  transition: all 0.26s var(--spring); z-index: 999;
+  transition: transform 0.26s var(--spring), opacity 0.26s var(--spring), border-color 0.26s var(--spring), box-shadow 0.26s var(--spring); z-index: 999;
 }
 #search-bar.active { transform: translateX(-50%) translateY(0); opacity: 1; }
 #search-bar:focus-within { border-color: rgba(56, 189, 248, 0.65); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5), 0 0 0 2px rgba(56, 189, 248, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.45); }
@@ -428,7 +432,7 @@ body.peek-active #peek-backdrop { opacity: 1; pointer-events: auto; }
   border: 1px solid rgba(56, 189, 248, 0.45);
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.28);
   color: #fff; padding: 8px 18px; border-radius: 99px; font-size: 12px;
-  opacity: 0; pointer-events: none; transition: all 0.26s var(--spring); z-index: 4000;
+  opacity: 0; pointer-events: none; transition: transform 0.26s var(--spring), opacity 0.26s var(--spring); z-index: 4000;
 }
 #toast.show { transform: translateX(-50%) translateY(0) scale(1); opacity: 1; }
 
@@ -489,7 +493,7 @@ body.peek-active #peek-backdrop { opacity: 1; pointer-events: auto; }
 #diy-custom-color::-webkit-color-swatch-wrapper { padding: 0; }
 #diy-custom-color::-webkit-color-swatch { border: 2px solid rgba(255, 255, 255, 0.35); border-radius: 50%; }
 .seg-group { display: flex; gap: 6px; }
-.seg-btn { flex: 1; padding: 6px; border-radius: 9px; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.06); color: #fff; font-size: 12px; cursor: pointer; transition: all 0.16s ease; }
+.seg-btn { flex: 1; padding: 6px; border-radius: 9px; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.06); color: #fff; font-size: 12px; cursor: pointer; transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease; }
 .seg-btn.active { background: rgba(56, 189, 248, 0.28); border-color: var(--accent); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25); }
 .modal-footer { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: 4px; }
 /* 面板可能比视口高：把按钮行钉在底部，保存 / 取消永远不用滚到底去找 */
@@ -862,4 +866,20 @@ body.fx-low .diy-modal > .modal-footer {
   -webkit-backdrop-filter: none !important;
 }
 body.fx-low .fence-box::before { animation: none !important; }
+
+/* ================= 系统「减少动态效果」适配 =================
+   用户在 Windows 里打开「减少动态效果」后：液态流光、呼吸、弹性过渡全部停掉，
+   只保留状态切换本身（颜色 / 透明度立刻到位），既省掉常驻重绘，也避免眩晕。 */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  /* 常驻的无限循环动画直接摘掉，别让它们每帧继续占合成线程 */
+  .fence-box::before,
+  .dock-grip,
+  .hk-btn.recording { animation: none !important; }
+}
 

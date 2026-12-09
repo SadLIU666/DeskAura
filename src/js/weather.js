@@ -43,35 +43,53 @@
         lon = Number(manual.lon);
         city = manual.city || '自定义城市';
       } else {
-        let located = false;
-        try {
-          const geoRes = await fetchWithTimeout('http://ip-api.com/json/?lang=zh-CN&fields=status,city,lat,lon', 4000);
-          if (geoRes.ok) {
-            const geo = await geoRes.json();
-            if (geo && geo.status === 'success' && typeof geo.lat === 'number') {
-              if (isHomeLocation(geo.city, geo.lat, geo.lon)) {
-                city = WEATHER_HOME.city; lat = WEATHER_HOME.lat; lon = WEATHER_HOME.lon;
-              } else {
-                city = geo.city || city; lat = geo.lat; lon = geo.lon;
-              }
-              located = true;
-            }
-          }
-        } catch (_) {}
-        if (!located) {
+        // IP 定位：默认开启，可在设置页关掉（关掉后只用手动坐标或内置位置，不再对外发 IP）。
+        // 结果缓存 24 小时 —— 天气每 30 分钟刷新一次，没必要每次都把 IP 交给定位服务。
+        const ipGeoOn = localStorage.getItem('deskaura_weather_ip_geo') !== '0';
+        let geo = null;
+        if (ipGeoOn) {
           try {
-            const geoRes = await fetchWithTimeout('https://ipwho.is/', 4000);
-            if (geoRes.ok) {
-              const geo = await geoRes.json();
-              if (geo && geo.success !== false && typeof geo.latitude === 'number') {
-                if (isHomeLocation(geo.city, geo.latitude, geo.longitude)) {
-                  city = WEATHER_HOME.city; lat = WEATHER_HOME.lat; lon = WEATHER_HOME.lon;
-                } else {
-                  city = geo.city || geo.region || city; lat = geo.latitude; lon = geo.longitude;
-                }
-              }
+            const cached = JSON.parse(localStorage.getItem('deskaura_weather_geo_cache') || 'null');
+            if (cached && Number.isFinite(cached.lat) && Number.isFinite(cached.lon)
+              && now - cached.ts < 24 * 3600 * 1000) {
+              geo = cached;
             }
           } catch (_) {}
+          // 只走 HTTPS：明文 HTTP 会把用户 IP 裸露给链路上的任何一跳
+          if (!geo) {
+            try {
+              const geoRes = await fetchWithTimeout('https://ip-api.com/json/?lang=zh-CN&fields=status,city,lat,lon', 4000);
+              if (geoRes.ok) {
+                const j = await geoRes.json();
+                if (j && j.status === 'success' && typeof j.lat === 'number') {
+                  geo = { city: j.city || '', lat: j.lat, lon: j.lon };
+                }
+              }
+            } catch (_) {}
+          }
+          if (!geo) {
+            try {
+              const geoRes = await fetchWithTimeout('https://ipwho.is/', 4000);
+              if (geoRes.ok) {
+                const j = await geoRes.json();
+                if (j && j.success !== false && typeof j.latitude === 'number') {
+                  geo = { city: j.city || j.region || '', lat: j.latitude, lon: j.longitude };
+                }
+              }
+            } catch (_) {}
+          }
+          if (geo) {
+            try {
+              localStorage.setItem('deskaura_weather_geo_cache', JSON.stringify({ ts: now, city: geo.city, lat: geo.lat, lon: geo.lon }));
+            } catch (_) {}
+          }
+        }
+        if (geo) {
+          if (isHomeLocation(geo.city, geo.lat, geo.lon)) {
+            city = WEATHER_HOME.city; lat = WEATHER_HOME.lat; lon = WEATHER_HOME.lon;
+          } else {
+            city = geo.city || city; lat = geo.lat; lon = geo.lon;
+          }
         }
       }
 

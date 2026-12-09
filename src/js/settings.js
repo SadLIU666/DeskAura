@@ -18,11 +18,11 @@ document.getElementById('btn-max').addEventListener('click', () => curWin && cur
 document.getElementById('btn-close').addEventListener('click', () => curWin && curWin.hide());
 
 function showToast(msg) {
-  const t = document.getElementById('toast');
-  t.textContent = msg;
-  t.classList.add('show');
-  clearTimeout(t._timer);
-  t._timer = setTimeout(() => t.classList.remove('show'), 2600);
+  const toastEl = document.getElementById('toast');
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastEl._timer);
+  toastEl._timer = setTimeout(() => toastEl.classList.remove('show'), 2600);
 }
 
 // ===== 导航 =====
@@ -658,9 +658,30 @@ if (window.__TAURI__?.event) window.__TAURI__.event.emit('widgets-state-request'
 
 document.getElementById('btn-clear-weather').addEventListener('click', () => {
   localStorage.removeItem('deskaura_weather_cache');
+  localStorage.removeItem('deskaura_weather_geo_cache');
   if (window.__TAURI__?.event) window.__TAURI__.event.emit('weather-refresh', true);
-  showToast('天气缓存已清除，正在重新获取');
+  showToast(t('天气缓存已清除，正在重新获取'));
 });
+
+// 联网 IP 定位开关：关掉后天气不再对外发 IP（结果本来也缓存 24 小时）
+const swWeatherIpGeo = document.getElementById('sw-weather-ipgeo');
+swWeatherIpGeo.checked = localStorage.getItem('deskaura_weather_ip_geo') !== '0';
+swWeatherIpGeo.addEventListener('change', () => {
+  localStorage.setItem('deskaura_weather_ip_geo', swWeatherIpGeo.checked ? '1' : '0');
+  localStorage.removeItem('deskaura_weather_geo_cache');
+  localStorage.removeItem('deskaura_weather_cache');
+  if (window.__TAURI__?.event) window.__TAURI__.event.emit('weather-refresh', true);
+  showToast(t('已更新定位设置，天气格子正在重新获取'));
+});
+
+// 界面语言：切换后整页重载，让静态文案与提示语一次到位
+const selLang = document.getElementById('sel-lang');
+selLang.value = getLang();
+selLang.addEventListener('change', () => {
+  setLang(selLang.value);
+  location.reload();
+});
+applyI18n();
 
 // 手动天气坐标：两个窗口共享 localStorage，再广播一次让桌面立即重取
 const wxCity = document.getElementById('wx-city');
@@ -674,13 +695,13 @@ document.getElementById('btn-save-weather-loc').addEventListener('click', () => 
   const lat = wxLat.value.trim(), lon = wxLon.value.trim();
   if (lat === '' || lon === '') {
     localStorage.removeItem('deskaura_weather_location');
-    showToast('已恢复自动定位');
+    showToast(t('已恢复自动定位'));
   } else if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon))) {
-    showToast('经纬度必须是数字');
+    showToast(t('经纬度必须是数字'));
     return;
   } else {
     localStorage.setItem('deskaura_weather_location', JSON.stringify({ city: wxCity.value.trim(), lat, lon }));
-    showToast('已保存，天气格子正在重新获取');
+    showToast(t('已保存，天气格子正在重新获取'));
   }
   localStorage.removeItem('deskaura_weather_cache');
   if (window.__TAURI__?.event) window.__TAURI__.event.emit('weather-refresh', true);

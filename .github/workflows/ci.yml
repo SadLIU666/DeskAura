@@ -26,6 +26,10 @@ jobs:
       - name: Lint frontend
         run: node tests/frontend/lint.js
 
+      # 纯逻辑单测（vm 沙箱加载 state.js / layout.js / pinyin.js，不依赖浏览器）
+      - name: Unit test frontend logic
+        run: node tests/frontend/unit.js
+
       # 发版要同步 5 处版本号，漏一处就是「标了新版本但下载链接还是旧的」
       - name: Check version consistency
         run: node tests/version-check.js
@@ -59,3 +63,16 @@ jobs:
       # 这里只跑纯逻辑单测；要跑全部用 cargo test -- --ignored
       - name: Test
         run: cargo test
+
+  # 依赖漏洞审计：只拦真实漏洞（unmaintained / yanked 这类告警不拦，避免误伤发版）
+  dependency-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@cargo-audit
+
+      - name: Audit Rust dependencies
+        run: cargo audit --manifest-path src-tauri/Cargo.toml

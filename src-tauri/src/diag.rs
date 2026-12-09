@@ -97,7 +97,8 @@ pub fn recent_lines() -> Vec<String> {
 
 /// 导出诊断日志到桌面，返回文件路径。
 /// 内容 = 本次运行的内存日志 + 落盘文件里的历史（滚动文件在前，时间正序）。
-#[tauri::command]
+/// 读两个日志文件再写到桌面，属于纯 IO，放线程池。
+#[tauri::command(async)]
 pub fn export_diag_log() -> Result<String, String> {
     let mut out = String::new();
     out.push_str("DeskAura 诊断日志\n");

@@ -127,7 +127,7 @@
     .switch input:checked + .track .thumb { left: 23px; }
     .btn {
       height: 32px; padding: 0 16px; border-radius: 7px; border: 1px solid var(--input-border);
-      background: var(--input-bg); color: var(--text-1); font-size: 13px; cursor: pointer; transition: all .15s;
+      background: var(--input-bg); color: var(--text-1); font-size: 13px; cursor: pointer; transition: border-color .15s, color .15s, background .15s, opacity .15s;
       white-space: nowrap;
     }
     .btn:hover { border-color: var(--accent); color: var(--accent); }
@@ -137,7 +137,7 @@
       min-width: 138px; height: 32px; padding: 0 14px; border-radius: 7px;
       border: 1px dashed var(--input-border); background: var(--input-bg); color: var(--text-1);
       font-family: Consolas, "JetBrains Mono", monospace; font-size: 12.5px; font-weight: 600;
-      cursor: pointer; transition: all .15s; white-space: nowrap; flex-shrink: 0;
+      cursor: pointer; transition: border-color .15s, color .15s, background .15s; white-space: nowrap; flex-shrink: 0;
     }
     .hk-btn:hover { border-color: var(--accent); color: var(--accent); }
     .hk-btn.recording {
@@ -180,7 +180,7 @@
     #toast {
       position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%) translateY(20px);
       background: rgba(28,30,36,.92); color: #fff; font-size: 13px; padding: 10px 20px; border-radius: 9px;
-      opacity: 0; pointer-events: none; transition: all .25s; z-index: 99; max-width: 80%;
+      opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; z-index: 99; max-width: 80%;
     }
     #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
     .hidden { display: none !important; }
@@ -210,6 +210,16 @@
     border: 1.5px solid rgba(128,128,128,0.38);
     box-shadow: 0 0 10px rgba(56,189,248,0.45);
     flex-shrink: 0;
+  }
+
+  /* 系统「减少动态效果」：录制热键的脉冲动画与所有弹性过渡全部停掉 */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+    }
+    .hk-btn.recording { animation: none !important; }
   }
 
 </style>
@@ -267,6 +277,17 @@
             <div class="c-sub">查看盒子创建、文件收纳、功能格子与快捷键说明</div>
           </div>
           <button class="btn" id="btn-guide">查看</button>
+        </div>
+        <div class="card" data-search="语言 语言设置 中文 english i18n">
+          <div class="c-ico">🌐</div>
+          <div class="c-main">
+            <div class="c-title">界面语言</div>
+            <div class="c-sub">切换设置页文案语言（桌面主窗口文案目前仍是中文）</div>
+          </div>
+          <select id="sel-lang">
+            <option value="zh-CN">简体中文</option>
+            <option value="en">English</option>
+          </select>
         </div>
       </div>
 
@@ -563,6 +584,14 @@
           </div>
           <button class="btn" id="btn-clear-weather">清除缓存</button>
         </div>
+        <div class="card" data-search="天气 定位 IP 隐私 网络位置">
+          <div class="c-ico">🛰️</div>
+          <div class="c-main">
+            <div class="c-title">联网 IP 定位</div>
+            <div class="c-sub">关闭后天气只用手动坐标或内置位置，不再向定位服务发送本机 IP；定位结果缓存 24 小时</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="sw-weather-ipgeo" /><span class="track"><span class="thumb"></span></span></label>
+        </div>
         <div class="card" style="align-items:flex-start;" data-search="天气 城市 经纬度 坐标 手动定位">
           <div class="c-ico">📍</div>
           <div class="c-main">
@@ -677,9 +706,10 @@
     </div>
   </div>
 
-  <div id="toast"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
 
   <script src="js/modules.js"></script>
+  <script src="js/i18n.js"></script>
   <script src="js/settings.js"></script>
 </body>
 </html>
