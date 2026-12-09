@@ -4,9 +4,21 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.20_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.20/DeskAura_0.7.20_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.20_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.20/DeskAura_0.7.20_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.21_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.21/DeskAura_0.7.21_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.21_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.21/DeskAura_0.7.21_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.21 更新内容（主线程不再卡顿 + CSP 收紧 + 键盘可达 + 设置页多语言）
+
+- **重活命令全部离开主线程**：扫盘抽图标、开始菜单检索、属性页、剪贴板读写、壁纸取色、导出诊断日志等 12 个命令改到线程池执行，点「属性」不再让托盘和窗口一起僵住
+- **图标缓存命中续期**：常用图标不再因为只在重新抽取时才更新热度而被 TTL / LRU 先踢掉，下次刷新又要重抽一遍
+- **交互看门狗按需启用**：只在按下鼠标后运行、确认空闲即停表，空闲时不再每 4 秒空跑一次 IPC
+- **前端细节提速**：图标图片异步解码、11 处 `transition: all` 改为显式属性、图标卡布局隔离
+- **CSP 收紧**：`script-src` 去掉 `'unsafe-inline'`；天气 IP 定位改走 HTTPS
+- **隐私**：天气新增「联网 IP 定位」开关与 24 小时定位缓存，关闭后不再对外发送本机 IP
+- **无障碍**：图标卡支持 Tab 聚焦、Enter / 空格打开、方向键移动，聚焦即选中（F2 / Delete 同样生效）；提示条补 `aria-live`；支持系统「减少动态效果」
+- **设置页多语言**：新增简体中文 / English 切换（以中文原文为 key，缺译文自动回落中文）
+- **工程**：新增纯逻辑单测（拼音 / 分类 / 排序 / 防重叠）与 CI 依赖漏洞审计
 
 ## v0.7.20 更新内容（渲染与命中区性能 + 特效等级 + 布局预设）
 
