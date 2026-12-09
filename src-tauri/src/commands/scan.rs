@@ -54,7 +54,11 @@ fn scan_directories(dirs_to_scan: Vec<PathBuf>, state: &State<AppState>) -> Vec<
                 // 与资源管理器默认视图一致：隐藏 / 系统属性的条目不显示。
                 // 只看文件名会漏掉程序偷偷放在桌面的 .ico（带 Hidden+System），
                 // 用户看到的就是一个资源管理器里根本不存在、也点不到的幽灵图标
-                if entry.metadata().map(|md| crate::util::metadata_is_hidden(&md)).unwrap_or(false) {
+                if entry
+                    .metadata()
+                    .map(|md| crate::util::metadata_is_hidden(&md))
+                    .unwrap_or(false)
+                {
                     continue;
                 }
 
@@ -138,15 +142,13 @@ fn scan_directories(dirs_to_scan: Vec<PathBuf>, state: &State<AppState>) -> Vec<
     entries
         .into_iter()
         .zip(icons)
-        .map(|(e, icon_data)| {
-            DesktopItem {
-                name: e.display_name,
-                path: e.path_str,
-                ext: e.ext,
-                is_dir: e.is_dir,
-                modified: e.modified,
-                icon_data,
-            }
+        .map(|(e, icon_data)| DesktopItem {
+            name: e.display_name,
+            path: e.path_str,
+            ext: e.ext,
+            is_dir: e.is_dir,
+            modified: e.modified,
+            icon_data,
         })
         .collect()
 }
@@ -164,15 +166,26 @@ fn scan_signature(items: &[DesktopItem]) -> String {
 }
 
 #[tauri::command]
-pub fn get_desktop_items(known_signature: Option<String>, state: State<AppState>) -> crate::models::ScanResult {
+pub fn get_desktop_items(
+    known_signature: Option<String>,
+    state: State<AppState>,
+) -> crate::models::ScanResult {
     let mut items = scan_directories(desktop_scan_paths(), &state);
     // 固定顺序，避免 read_dir 顺序抖动导致签名/渲染抖动
     items.sort_by(|a, b| a.path.cmp(&b.path));
     let sig = scan_signature(&items);
     if known_signature.as_deref() == Some(sig.as_str()) {
-        return crate::models::ScanResult { items: Vec::new(), signature: sig, unchanged: true };
+        return crate::models::ScanResult {
+            items: Vec::new(),
+            signature: sig,
+            unchanged: true,
+        };
     }
-    crate::models::ScanResult { items, signature: sig, unchanged: false }
+    crate::models::ScanResult {
+        items,
+        signature: sig,
+        unchanged: false,
+    }
 }
 
 #[tauri::command]
@@ -196,7 +209,9 @@ fn collect_matches(dir: &Path, q: &str, kind: &str, depth: usize, out: &mut Vec<
     if depth == 0 {
         return;
     }
-    let Ok(entries) = fs::read_dir(dir) else { return };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
         if name.eq_ignore_ascii_case("desktop.ini") || name.starts_with('.') {
@@ -223,7 +238,9 @@ fn collect_matches(dir: &Path, q: &str, kind: &str, depth: usize, out: &mut Vec<
             continue;
         }
         let display = if ext == "lnk" {
-            name.trim_end_matches(".lnk").trim_end_matches(".LNK").to_string()
+            name.trim_end_matches(".lnk")
+                .trim_end_matches(".LNK")
+                .to_string()
         } else {
             name
         };

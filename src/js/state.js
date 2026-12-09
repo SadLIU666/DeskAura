@@ -74,12 +74,23 @@
     if (changed) { try { localStorage.setItem('deskaura_boxes_v2', JSON.stringify(boxes)); } catch (_) {} }
   })();
 
-  // 渲染异常兜底：出错时把错误写进窗口标题，方便开发时定位（占屏幕看不到界面也能查）
+  // 渲染异常兜底：出错时把错误写进窗口标题（开发时占屏幕看不到界面也能查），
+  // 同时给用户一条看得见的提示 —— 只写标题的话，真实用户永远不知道界面已经坏了。
+  // 5 秒内只提示一次，避免一个出错循环把提示刷满屏。
+  let lastUiErrorToastAt = 0;
+  function reportUiError(kind, detail) {
+    const text = String(detail || '').slice(0, 80);
+    document.title = kind + ': ' + text;
+    const now = Date.now();
+    if (now - lastUiErrorToastAt < 5000) return;
+    lastUiErrorToastAt = now;
+    try { showToast('界面出现异常：' + (text || '未知错误')); } catch (_) {}
+  }
   window.addEventListener('error', (ev) => {
-    document.title = 'ERR: ' + String(ev.message || ev.error || '').slice(0, 80);
+    reportUiError('ERR', ev.message || ev.error);
   });
   window.addEventListener('unhandledrejection', (ev) => {
-    document.title = 'REJ: ' + String(ev.reason || '').slice(0, 80);
+    reportUiError('REJ', ev.reason);
   });
 
   // 渲染自检：把首屏渲染结果写进窗口标题（只写一次），开发时窗口不占屏幕也能确认界面正常
@@ -320,4 +331,48 @@
     try { localStorage.setItem('deskaura_note_data', JSON.stringify(noteData)); } catch (_) {}
     if (weatherCache) { try { localStorage.setItem('deskaura_weather_cache', JSON.stringify(weatherCache)); } catch (_) {} }
     scheduleAtomicSave();
+    // 待办是唯一带「到点」语义的数据：任何改动都要重排提醒定时器
+    scheduleTodoReminder();
+  }
+
+  // ===== 待办到点提醒 =====
+  // 以前是 6 秒轮询 + 18 秒节流：不管有没有待办都一直在空转。
+  // 现在按「最近一条未提醒的到期时间」挂单次定时器，待办一改（saveWidgetData）就重排。
+  // 单次等待上限 10 分钟：防止用户改系统时间或休眠唤醒后错过。
+  let todoReminderTimer = null;
+  function scheduleTodoReminder() {
+    if (todoReminderTimer) { clearTimeout(todoReminderTimer); todoReminderTimer = null; }
+    // 存量数据可能是被写坏的非数组：排期只是附加动作，绝不能因此把 saveWidgetData 抛挂
+    if (!Array.isArray(todoList)) return;
+    const now = Date.now();
+    let next = Infinity;
+    todoList.forEach(t => {
+      if (!t || t.done || t.reminded || !t.due) return;
+      const ts = new Date(t.due).getTime();
+      if (ts && ts < next) next = ts;
+    });
+    if (next === Infinity) return;
+    const wait = Math.max(0, Math.min(next - now, 10 * 60 * 1000));
+    todoReminderTimer = setTimeout(fireDueTodos, wait);
+  }
+
+  function fireDueTodos() {
+    todoReminderTimer = null;
+    if (!Array.isArray(todoList)) return;
+    const now = Date.now();
+    let fired = false;
+    todoList.forEach(t => {
+      if (!t || t.done || t.reminded || !t.due) return;
+      const ts = new Date(t.due).getTime();
+      if (ts && ts <= now) {
+        t.reminded = true;
+        fired = true;
+        if (invoke) invoke('notify_todo', { title: '⏰ DeskAura 待办提醒', body: t.text }).catch(() => {});
+      }
+    });
+    if (fired) {
+      saveWidgetData();
+      if (typeof renderDesktop === 'function') renderDesktop(searchInput.value);
+    }
+    scheduleTodoReminder();
   }

@@ -12,8 +12,8 @@ use tauri::{Emitter, WebviewWindow};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetClassNameW, GetCursorPos, GetMessageW, SetWindowsHookExW,
-    UnhookWindowsHookEx, WindowFromPoint, HHOOK, MSG, MSLLHOOKSTRUCT, WH_MOUSE_LL,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+    UnhookWindowsHookEx, WindowFromPoint, HHOOK, MSG, MSLLHOOKSTRUCT, WH_MOUSE_LL, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MOUSEMOVE,
 };
 
 enum MouseMsg {
@@ -81,9 +81,9 @@ fn css_coords(pt: &POINT) -> (f64, f64) {
 
 fn hit_test(ctx: &MouseCtx, rel_x: f64, rel_y: f64) -> Option<bool> {
     ctx.rects.try_lock().ok().map(|rects| {
-        rects
-            .iter()
-            .any(|r| rel_x >= r.x && rel_x <= r.x + r.width && rel_y >= r.y && rel_y <= r.y + r.height)
+        rects.iter().any(|r| {
+            rel_x >= r.x && rel_x <= r.x + r.width && rel_y >= r.y && rel_y <= r.y + r.height
+        })
     })
 }
 
@@ -153,9 +153,12 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPA
                     let my = MENU_Y.load(Ordering::Relaxed) as f64;
                     let mw = MENU_W.load(Ordering::Relaxed) as f64;
                     let mh = MENU_H.load(Ordering::Relaxed) as f64;
-                    let in_menu = mw > 0.0 && mh > 0.0
-                        && rx >= mx - 4.0 && rx <= mx + mw + 4.0
-                        && ry >= my - 4.0 && ry <= my + mh + 4.0;
+                    let in_menu = mw > 0.0
+                        && mh > 0.0
+                        && rx >= mx - 4.0
+                        && rx <= mx + mw + 4.0
+                        && ry >= my - 4.0
+                        && ry <= my + mh + 4.0;
                     if in_menu {
                         return CallNextHookEx(None, code, wparam, lparam);
                     }
@@ -173,10 +176,9 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPA
                     }
                     LEFT_SUPPRESSED.store(false, Ordering::SeqCst);
                 }
-            } else if msg == WM_LBUTTONUP
-                && LEFT_SUPPRESSED.swap(false, Ordering::SeqCst) {
-                    return LRESULT(1);
-                }
+            } else if msg == WM_LBUTTONUP && LEFT_SUPPRESSED.swap(false, Ordering::SeqCst) {
+                return LRESULT(1);
+            }
             // WM_RBUTTONDOWN / UP 不在这里拦截：空白桌面与原生图标必须交给 Explorer。
         }
     }
@@ -189,6 +191,7 @@ pub fn unhook_mouse_hook() {
         unsafe {
             let _ = UnhookWindowsHookEx(HHOOK(h as *mut _));
         }
+        crate::diag::log("hook", "低级鼠标钩子已卸载");
     }
 }
 
@@ -205,6 +208,16 @@ pub fn set_context_menu_open(open: bool, rect: Option<Vec<f64>>) {
             }
         }
         MENU_OPEN.store(true, Ordering::SeqCst);
+        crate::diag::log(
+            "menu",
+            format!(
+                "右键菜单打开 rect=({}, {}, {}, {})",
+                MENU_X.load(Ordering::Relaxed),
+                MENU_Y.load(Ordering::Relaxed),
+                MENU_W.load(Ordering::Relaxed),
+                MENU_H.load(Ordering::Relaxed)
+            ),
+        );
         // 菜单可能落在任何位置：命中矩形 / DPI 换算一旦有偏差，点击就会穿到
         // 底层桌面，表现成「菜单看得见、点哪都没反应」。打开期间强制整窗可点，
         // 收菜单交给钩子或前端捕获监听处理。
@@ -214,6 +227,7 @@ pub fn set_context_menu_open(open: bool, rect: Option<Vec<f64>>) {
         MENU_W.store(0, Ordering::Relaxed);
         MENU_H.store(0, Ordering::Relaxed);
         LEFT_SUPPRESSED.store(false, Ordering::SeqCst);
+        crate::diag::log("menu", "右键菜单关闭");
         force_recheck();
     }
 }
@@ -247,7 +261,12 @@ pub fn spawn_mouse_layer(
 ) {
     let (tx, rx) = mpsc::channel::<MouseMsg>();
 
-    let _ = MOUSE_CTX.set(MouseCtx { tx, rects, interacting, peeking });
+    let _ = MOUSE_CTX.set(MouseCtx {
+        tx,
+        rects,
+        interacting,
+        peeking,
+    });
     refresh_geometry(&win);
 
     // worker：应用穿透状态 + 刷新几何缓存 + 转发菜单事件 + 钩子看门狗
@@ -279,10 +298,22 @@ pub fn spawn_mouse_layer(
                 last_beat_check = Instant::now();
                 let beat = HOOK_BEAT.load(Ordering::Relaxed);
                 let cursor_moved = got && (pt.x != last_cursor.x || pt.y != last_cursor.y);
+                let prev_fallback = FALLBACK_POLL.load(Ordering::SeqCst);
                 if beat != last_seen_beat {
                     FALLBACK_POLL.store(false, Ordering::SeqCst);
                 } else if cursor_moved {
                     FALLBACK_POLL.store(true, Ordering::SeqCst);
+                }
+                let now_fallback = FALLBACK_POLL.load(Ordering::SeqCst);
+                if now_fallback != prev_fallback {
+                    crate::diag::log(
+                        "hook",
+                        if now_fallback {
+                            "钩子心跳丢失，改由 worker 轮询兜底"
+                        } else {
+                            "钩子心跳恢复，退出轮询兜底"
+                        },
+                    );
                 }
                 last_seen_beat = beat;
             }
@@ -302,19 +333,50 @@ pub fn spawn_mouse_layer(
 
             let desired = DESIRED_IGNORE.load(Ordering::SeqCst);
             if desired != APPLIED_IGNORE.load(Ordering::SeqCst)
-                && wwin.set_ignore_cursor_events(desired).is_ok() {
-                    APPLIED_IGNORE.store(desired, Ordering::SeqCst);
-                }
+                && wwin.set_ignore_cursor_events(desired).is_ok()
+            {
+                APPLIED_IGNORE.store(desired, Ordering::SeqCst);
+                // 「点了没反应」几乎都发生在这一行前后：把穿透状态与当时的三态一起记下来，
+                // 一眼就能看出窗口是不是在不该穿透的时候被切成了穿透。
+                let (interacting, peeking) = MOUSE_CTX
+                    .get()
+                    .map(|c| {
+                        (
+                            c.interacting.load(Ordering::SeqCst),
+                            c.peeking.load(Ordering::SeqCst),
+                        )
+                    })
+                    .unwrap_or((false, false));
+                crate::diag::log(
+                    "click",
+                    format!(
+                        "窗口{}（interacting={} peeking={} menu={}）",
+                        if desired {
+                            "恢复穿透"
+                        } else {
+                            "整窗可点"
+                        },
+                        interacting as u8,
+                        peeking as u8,
+                        MENU_OPEN.load(Ordering::SeqCst) as u8
+                    ),
+                );
+            }
         }
     });
 
     // 钩子线程：LL 钩子回调依赖安装线程的消息泵
     std::thread::spawn(move || unsafe {
-        if let Ok(h) = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), HINSTANCE::default(), 0) {
+        if let Ok(h) =
+            SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), HINSTANCE::default(), 0)
+        {
             HOOK_HANDLE.store(h.0 as isize, Ordering::SeqCst);
             HOOK_BEAT.store(now_ms(), Ordering::Relaxed);
+            crate::diag::log("hook", "低级鼠标钩子安装成功");
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, HWND::default(), 0, 0).as_bool() {}
+        } else {
+            crate::diag::log("hook", "低级鼠标钩子安装失败，穿透将只能靠 worker 轮询");
         }
     });
 }
@@ -335,36 +397,74 @@ mod click_through_tests {
 
     // 回归：Peek / 弹窗（交互）期间命中区可能为空或光标在空白处，
     // 窗口仍必须可点；否则鼠标一动就穿透，菜单与确认框「看得见点不动」。
+    /// 穿透判定全表：三种「必须整窗可点」的状态（弹窗 / Peek / 右键菜单）任一成立时，
+    /// 无论光标在不在命中矩形内都必须可点；都不成立时才按命中矩形决定穿透。
+    ///
+    /// 写成表而不是几个孤立用例，是因为这块已经退化过三次（防重叠静默失效、
+    /// 确认框被兜底取消、Peek 点不动），每次都是「新增了某个状态但没进这张表」。
+    /// 以后再加状态，这里会直接告诉你漏了哪一格。
+    ///
+    /// 注意：所有用例放在同一个测试函数里顺序执行 —— 它们改的是进程级静态量，
+    /// 拆成多个 #[test] 会被 cargo 默认的并行执行互相干扰。
     #[test]
-    fn peek_and_interacting_keep_window_clickable() {
+    fn click_through_decision_table() {
         SCALE_BITS.store(1.0f64.to_bits(), Ordering::Relaxed);
         POS_X.store(0, Ordering::Relaxed);
         POS_Y.store(0, Ordering::Relaxed);
-        let pt = POINT { x: 900, y: 900 };
 
-        DESIRED_IGNORE.store(true, Ordering::SeqCst);
-        handle_move(&make_ctx(false, true, Vec::new()), &pt);
-        assert!(!DESIRED_IGNORE.load(Ordering::SeqCst), "Peek 期间必须可点");
+        let rect = HitRect {
+            x: 100.0,
+            y: 100.0,
+            width: 200.0,
+            height: 200.0,
+        };
+        let inside = POINT { x: 150, y: 150 };
+        let outside = POINT { x: 900, y: 900 };
 
-        DESIRED_IGNORE.store(true, Ordering::SeqCst);
-        handle_move(&make_ctx(true, false, Vec::new()), &pt);
-        assert!(!DESIRED_IGNORE.load(Ordering::SeqCst), "弹窗期间必须可点");
+        for interacting in [false, true] {
+            for peeking in [false, true] {
+                for menu_open in [false, true] {
+                    for (label, pt, over_ui) in
+                        [("命中区内", inside, true), ("命中区外", outside, false)]
+                    {
+                        MENU_OPEN.store(menu_open, Ordering::SeqCst);
+                        // 每次都从「穿透」起步，确保结论是本次 handle_move 算出来的
+                        DESIRED_IGNORE.store(true, Ordering::SeqCst);
+                        let ctx = make_ctx(interacting, peeking, vec![rect.clone()]);
+                        handle_move(&ctx, &pt);
 
-        // 菜单打开期间即使命中矩形缺失/有偏差也必须可点
-        DESIRED_IGNORE.store(true, Ordering::SeqCst);
-        MENU_OPEN.store(true, Ordering::SeqCst);
-        handle_move(&make_ctx(false, false, Vec::new()), &pt);
-        assert!(!DESIRED_IGNORE.load(Ordering::SeqCst), "菜单打开期间必须可点");
+                        let force_clickable = interacting || peeking || menu_open;
+                        let expect_ignore = !force_clickable && !over_ui;
+                        assert_eq!(
+                            DESIRED_IGNORE.load(Ordering::SeqCst),
+                            expect_ignore,
+                            "interacting={interacting} peeking={peeking} menu={menu_open} \
+                             光标{label}：期望{}",
+                            if expect_ignore { "穿透" } else { "可点" }
+                        );
+                    }
+                }
+            }
+        }
         MENU_OPEN.store(false, Ordering::SeqCst);
 
-        // 普通桌面模式：光标离开命中矩形后恢复穿透
+        // 命中矩形为空（Peek 会清空、启动时还没上报）时，普通模式必须穿透，
+        // 否则整块桌面都会被 DeskAura 吞掉点击。
         DESIRED_IGNORE.store(false, Ordering::SeqCst);
-        let outside = make_ctx(
-            false,
-            false,
-            vec![HitRect { x: 0.0, y: 0.0, width: 10.0, height: 10.0 }],
+        handle_move(&make_ctx(false, false, Vec::new()), &outside);
+        assert!(
+            DESIRED_IGNORE.load(Ordering::SeqCst),
+            "没有命中矩形时普通模式应穿透"
         );
-        handle_move(&outside, &pt);
-        assert!(DESIRED_IGNORE.load(Ordering::SeqCst), "空白桌面应穿透");
+
+        // 命中矩形缓存被占用时沿用上次判定，不能误判成可点
+        DESIRED_IGNORE.store(true, Ordering::SeqCst);
+        let ctx = make_ctx(false, false, vec![rect]);
+        let _held = ctx.rects.lock().expect("测试里锁应可用");
+        handle_move(&ctx, &inside);
+        assert!(
+            DESIRED_IGNORE.load(Ordering::SeqCst),
+            "缓存锁被占用时应保持原判定"
+        );
     }
 }

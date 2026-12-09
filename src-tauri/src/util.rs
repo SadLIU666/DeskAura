@@ -49,7 +49,10 @@ pub fn unique_path(dir: &Path, file_name: &str) -> PathBuf {
     let cand = Path::new(file_name);
     let (stem, ext) = match cand.extension().and_then(|e| e.to_str()) {
         Some(ext) => (
-            cand.file_stem().unwrap_or_default().to_string_lossy().to_string(),
+            cand.file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string(),
             format!(".{ext}"),
         ),
         None => (file_name.to_string(), String::new()),
@@ -68,7 +71,8 @@ mod tests {
     use super::*;
 
     fn probe_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("deskaura_util_{}_{}", tag, std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("deskaura_util_{}_{}", tag, std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -98,7 +102,13 @@ mod tests {
         let secs = now_ms() / 1000;
         // 2025-01-01 之后，且不超过当前时刻 1 天（防单位写错）
         assert!(secs > 1_735_689_600);
-        assert!(secs < SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() + 86_400);
+        assert!(
+            secs < SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs()
+                + 86_400
+        );
     }
 
     #[test]
@@ -125,7 +135,10 @@ mod tests {
 
         let h = HSTRING::from(f.as_path());
         unsafe { SetFileAttributesW(&h, FILE_ATTRIBUTE_HIDDEN).unwrap() };
-        assert!(is_hidden_or_system(&f), "打上 Hidden 属性后应识别出来（与资源管理器同款判断）");
+        assert!(
+            is_hidden_or_system(&f),
+            "打上 Hidden 属性后应识别出来（与资源管理器同款判断）"
+        );
 
         unsafe { SetFileAttributesW(&h, FILE_ATTRIBUTE_NORMAL).unwrap() };
         let _ = std::fs::remove_dir_all(&dir);

@@ -5,10 +5,8 @@
 
 use tauri::{AppHandle, Manager};
 use windows::core::{w, PCWSTR};
-use windows::Win32::Foundation::{CloseHandle, ERROR_PIPE_CONNECTED, GetLastError};
-use windows::Win32::Storage::FileSystem::{
-    CreateFileW, OPEN_EXISTING, PIPE_ACCESS_DUPLEX,
-};
+use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_PIPE_CONNECTED};
+use windows::Win32::Storage::FileSystem::{CreateFileW, OPEN_EXISTING, PIPE_ACCESS_DUPLEX};
 use windows::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, PIPE_TYPE_BYTE, PIPE_WAIT,
 };

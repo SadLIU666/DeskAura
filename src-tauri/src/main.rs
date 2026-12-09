@@ -3,6 +3,7 @@
 mod clipboard_watch;
 mod commands;
 mod desktop;
+mod diag;
 mod file_actions;
 mod hotkeys;
 mod icons;
@@ -13,6 +14,7 @@ mod shortcut;
 mod single_instance;
 mod util;
 
+use crate::clipboard_watch::spawn_clipboard_listener;
 use crate::desktop::{
     apply_virtual_screen_bounds, configure_desktop_layer, persist_icons_hidden_flag,
     recover_if_dirty_shutdown, run_watchdog_if_requested, set_native_desktop_icons_visible,
@@ -21,7 +23,6 @@ use crate::desktop::{
 use crate::icons::{get_cache_file_path, load_disk_cache};
 use crate::models::{AppState, HitRect};
 use crate::mouse_hook::spawn_mouse_layer;
-use crate::clipboard_watch::spawn_clipboard_listener;
 use crate::organizer::spawn_auto_organizer;
 use notify::{RecommendedWatcher, Watcher};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -32,7 +33,7 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 use windows::core::w;
-use windows::Win32::Foundation::{BOOL, CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HWND};
+use windows::Win32::Foundation::{CloseHandle, GetLastError, BOOL, ERROR_ALREADY_EXISTS, HWND};
 use windows::Win32::System::Console::SetConsoleCtrlHandler;
 use windows::Win32::System::Threading::CreateMutexW;
 
@@ -92,6 +93,15 @@ fn main() {
     if !preview_mode {
         let _ = recover_if_dirty_shutdown();
     }
+
+    diag::log(
+        "main",
+        format!(
+            "启动 v{}，预览模式={}",
+            env!("CARGO_PKG_VERSION"),
+            preview_mode
+        ),
+    );
 
     let hit_rects = Arc::new(Mutex::new(Vec::<HitRect>::new()));
     let hit_rects_for_thread = Arc::clone(&hit_rects);
@@ -199,7 +209,9 @@ fn main() {
                         let relevant = ev.paths.iter().any(|p| {
                             p.file_name()
                                 .and_then(|n| n.to_str())
-                                .map(|n| !n.eq_ignore_ascii_case("desktop.ini") && !n.starts_with('.'))
+                                .map(|n| {
+                                    !n.eq_ignore_ascii_case("desktop.ini") && !n.starts_with('.')
+                                })
                                 .unwrap_or(true)
                         });
                         if relevant {
@@ -253,24 +265,62 @@ fn main() {
                 });
             }
 
-            let m_settings = MenuItem::with_id(app, "open_settings", "⚙ 打开设置", true, None::<&str>)?;
-            let m_peek = MenuItem::with_id(app, "peek_mode", "⚡ 顶层呼出 / 退回桌面", true, None::<&str>)?;
-            let m_toggle = MenuItem::with_id(app, "toggle_boxes", "👁️ 显示 / 隐藏盒子", true, None::<&str>)?;
-            let m_arrange = MenuItem::with_id(app, "arrange_boxes", "📐 一键整齐排列", true, None::<&str>)?;
-            let m_desk_icons = MenuItem::with_id(app, "toggle_desk_icons", "🖥️ 隐藏 / 恢复原桌面图标", true, None::<&str>)?;
-            let m_new_text = MenuItem::with_id(app, "new_text", "📄 新建文本文档", true, None::<&str>)?;
-            let m_new_folder = MenuItem::with_id(app, "new_folder", "📁 新建文件夹", true, None::<&str>)?;
-            let m_open_bundle = MenuItem::with_id(app, "open_bundle", "📂 打开「新建文件」文件夹", true, None::<&str>)?;
+            let m_settings =
+                MenuItem::with_id(app, "open_settings", "⚙ 打开设置", true, None::<&str>)?;
+            let m_peek = MenuItem::with_id(
+                app,
+                "peek_mode",
+                "⚡ 顶层呼出 / 退回桌面",
+                true,
+                None::<&str>,
+            )?;
+            let m_toggle = MenuItem::with_id(
+                app,
+                "toggle_boxes",
+                "👁️ 显示 / 隐藏盒子",
+                true,
+                None::<&str>,
+            )?;
+            let m_arrange =
+                MenuItem::with_id(app, "arrange_boxes", "📐 一键整齐排列", true, None::<&str>)?;
+            let m_desk_icons = MenuItem::with_id(
+                app,
+                "toggle_desk_icons",
+                "🖥️ 隐藏 / 恢复原桌面图标",
+                true,
+                None::<&str>,
+            )?;
+            let m_new_text =
+                MenuItem::with_id(app, "new_text", "📄 新建文本文档", true, None::<&str>)?;
+            let m_new_folder =
+                MenuItem::with_id(app, "new_folder", "📁 新建文件夹", true, None::<&str>)?;
+            let m_open_bundle = MenuItem::with_id(
+                app,
+                "open_bundle",
+                "📂 打开「新建文件」文件夹",
+                true,
+                None::<&str>,
+            )?;
             let m_quit = MenuItem::with_id(app, "quit", "✕ 退出 DeskAura", true, None::<&str>)?;
             let tray_menu = Menu::with_items(
                 app,
-                &[&m_settings, &m_peek, &m_toggle, &m_arrange, &m_desk_icons, &m_new_text, &m_new_folder, &m_open_bundle, &m_quit],
+                &[
+                    &m_settings,
+                    &m_peek,
+                    &m_toggle,
+                    &m_arrange,
+                    &m_desk_icons,
+                    &m_new_text,
+                    &m_new_folder,
+                    &m_open_bundle,
+                    &m_quit,
+                ],
             )?;
 
             // 默认窗口图标在个别精简镜像 / 资源打包异常时可能缺失；
             // 托盘图标是可选装饰，缺了就退化为无图标托盘，绝不能让启动 panic。
-            let mut tray_builder = TrayIconBuilder::new()
-                .tooltip("DeskAura 桌面整理 (点击图标打开设置)");
+            let mut tray_builder =
+                TrayIconBuilder::new().tooltip("DeskAura 桌面整理 (点击图标打开设置)");
             if let Some(icon) = app.default_window_icon() {
                 tray_builder = tray_builder.icon(icon.clone());
             }
@@ -409,6 +459,7 @@ fn main() {
             commands::uninstall_app,
             commands::notify_todo,
             commands::quit_app,
+            diag::export_diag_log,
             hotkeys::get_hotkeys,
             hotkeys::set_hotkeys,
             hotkeys::reset_hotkeys

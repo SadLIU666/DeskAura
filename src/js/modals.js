@@ -28,9 +28,44 @@
   // 打开弹窗前是否已在顶层呼出（peek）状态：是的话弹窗关闭时不能把窗口压回桌面层
   let modalPeekRestore = false;
 
+  // ===== 弹窗键盘可达性 =====
+  // 之前只有 ESC 关弹窗和个别弹窗的初始聚焦，Tab 能一路走到遮罩后面的元素上：
+  // 遮罩是透明的、桌面那一层又是穿透的，焦点跑出去之后用户完全看不出自己在哪。
+  // 这里补两件事：Tab 焦点圈在当前弹窗内；关闭后把焦点还给打开前的元素。
+  let modalReturnFocus = null;
+
+  function activeModalPanel() {
+    return [diyModal, sysModal, renameModal, boxRenameModal, confirmModal, conflictModal, batchRenameModal]
+      .find(p => p && p.style.display === 'flex') || null;
+  }
+
+  function modalFocusables(panel) {
+    return Array.from(panel.querySelectorAll(
+      'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    )).filter(el => el.offsetParent !== null);
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (!modalOpen || e.key !== 'Tab') return;
+    const panel = activeModalPanel();
+    if (!panel) return;
+    const items = modalFocusables(panel);
+    if (!items.length) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey) {
+      if (active === first || !panel.contains(active)) { e.preventDefault(); last.focus(); }
+    } else if (active === last || !panel.contains(active)) {
+      e.preventDefault();
+      first.focus();
+    }
+  });
+
   function showModalPanel(panel) {
     modalOpen = true;
     modalPeekRestore = isPeeking;
+    if (!overlay.classList.contains('open')) modalReturnFocus = document.activeElement;
     if (invoke) {
       // 这两步决定弹窗「看得见、点得动」，失败绝不能静默：
       // set_interacting 失败 → 整窗继续按命中矩形穿透，面板上的按钮一个都点不到；
@@ -64,6 +99,14 @@
     }
     overlay.classList.add('open');
     if (invoke) requestAnimationFrame(() => invoke('focus_window'));
+    // 个别弹窗自己会聚焦特定控件（重命名输入框、确认框的「取消」等），这里只补漏：
+    // 等它们先跑完，弹窗里仍然没有任何焦点时才聚焦第一个可交互元素。
+    setTimeout(() => {
+      const opened = activeModalPanel();
+      if (!opened || opened.contains(document.activeElement)) return;
+      const items = modalFocusables(opened);
+      if (items.length) { try { items[0].focus(); } catch (_) {} }
+    }, 80);
   }
 
   function closeModal() {
@@ -89,6 +132,11 @@
       if (!modalPeekRestore) invoke('set_modal_foreground', { enable: false }).catch(() => {});
     }
     modalPeekRestore = false;
+    // 焦点还给打开弹窗前的元素（元素已被重渲染掉就跳过，不能因此报错）
+    if (modalReturnFocus && document.contains(modalReturnFocus)) {
+      try { modalReturnFocus.focus(); } catch (_) {}
+    }
+    modalReturnFocus = null;
     syncHitRects();
   }
 

@@ -11,7 +11,7 @@ use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 use windows::core::{w, PCWSTR};
-use windows::Win32::Foundation::{BOOL, GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM};
+use windows::Win32::Foundation::{GlobalFree, BOOL, HANDLE, HGLOBAL, HWND, LPARAM};
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
@@ -19,7 +19,7 @@ use windows::Win32::System::DataExchange::{
 };
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::UI::Shell::{
-    ShellExecuteW, SHFileOperationW, SHObjectProperties, FOF_ALLOWUNDO, FOF_NOCONFIRMATION,
+    SHFileOperationW, SHObjectProperties, ShellExecuteW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION,
     FOF_SILENT, FO_COPY, FO_MOVE, SHFILEOPSTRUCTW, SHOP_FILEPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -114,7 +114,11 @@ pub fn write_file_drop(paths: &[String], cut: bool) -> Result<usize, String> {
         };
         std::ptr::copy_nonoverlapping(&df as *const _ as *const u8, base, header);
         std::ptr::copy_nonoverlapping(list.as_ptr() as *const u8, base.add(header), list_bytes);
-        *ep = if cut { DROPEFFECT_MOVE } else { DROPEFFECT_COPY };
+        *ep = if cut {
+            DROPEFFECT_MOVE
+        } else {
+            DROPEFFECT_COPY
+        };
         let _ = GlobalUnlock(hdrop);
         let _ = GlobalUnlock(heffect);
 
@@ -314,8 +318,7 @@ pub(crate) fn shell_exec(verb: &str, file: &str, params: &str) -> Result<(), Str
 unsafe fn own_process_dialogs() -> Vec<(HWND, String)> {
     use windows::Win32::System::Threading::GetCurrentProcessId;
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetClassNameW, GetWindowTextLengthW, GetWindowTextW,
-        GetWindowThreadProcessId,
+        EnumWindows, GetClassNameW, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
     };
 
     struct Ctx {
@@ -522,7 +525,11 @@ pub async fn extract_archive(path: String) -> Result<String, String> {
         let _ = fs::remove_dir_all(&dest);
         return Err(format!(
             "解压失败：{}",
-            String::from_utf8_lossy(&out.stderr).trim().chars().take(120).collect::<String>()
+            String::from_utf8_lossy(&out.stderr)
+                .trim()
+                .chars()
+                .take(120)
+                .collect::<String>()
         ));
     }
     Ok(dest_str)
@@ -573,7 +580,10 @@ mod tests {
         assert_eq!(cut.paths, paths, "路径列表往返不一致");
         assert!(cut.cut, "剪切标记应为 DROPEFFECT_MOVE");
 
-        assert!(write_file_drop(&paths[..1], false).is_ok(), "写入复制剪贴板失败");
+        assert!(
+            write_file_drop(&paths[..1], false).is_ok(),
+            "写入复制剪贴板失败"
+        );
         let copied = read_file_drop().expect("读取复制剪贴板失败");
         assert_eq!(copied.paths.len(), 1);
         assert!(!copied.cut, "复制标记应为 DROPEFFECT_COPY");
@@ -591,8 +601,8 @@ mod tests {
         let src_file = src_dir.join("probe.txt");
         fs::write(&src_file, b"deskaura clipboard probe").expect("无法创建测试文件");
         assert!(write_file_drop(&[src_file.to_string_lossy().to_string()], false).is_ok());
-        let pasted = paste_files_impl(Some(dst_dir.to_string_lossy().to_string()))
-            .expect("粘贴命令失败");
+        let pasted =
+            paste_files_impl(Some(dst_dir.to_string_lossy().to_string())).expect("粘贴命令失败");
         assert_eq!(pasted, 1);
         assert!(dst_dir.join("probe.txt").exists(), "粘贴后目标文件不存在");
         let _ = fs::remove_dir_all(&root);

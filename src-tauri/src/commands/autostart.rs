@@ -35,7 +35,11 @@ fn read_autostart_value() -> Option<String> {
             .iter()
             .map(|c| u16::from_le_bytes([c[0], c[1]]))
             .collect();
-        Some(String::from_utf16_lossy(&units).trim_end_matches('\0').to_string())
+        Some(
+            String::from_utf16_lossy(&units)
+                .trim_end_matches('\0')
+                .to_string(),
+        )
     }
 }
 
@@ -92,7 +96,10 @@ mod autostart_tests {
     fn leaves_everything_alone_when_not_stale() {
         assert!(!is_stale_debug_autostart(None, RELEASE));
         assert!(!is_stale_debug_autostart(Some(RELEASE), RELEASE));
-        assert!(!is_stale_debug_autostart(Some(r#"D:\Tools\Other.exe"#), RELEASE));
+        assert!(!is_stale_debug_autostart(
+            Some(r#"D:\Tools\Other.exe"#),
+            RELEASE
+        ));
     }
 
     #[test]
@@ -112,14 +119,8 @@ pub fn get_autostart() -> bool {
             return false;
         }
         let mut size = 0u32;
-        let exists = RegQueryValueExW(
-            hkey,
-            w!("DeskAura"),
-            None,
-            None,
-            None,
-            Some(&mut size),
-        ) == ERROR_SUCCESS
+        let exists = RegQueryValueExW(hkey, w!("DeskAura"), None, None, None, Some(&mut size))
+            == ERROR_SUCCESS
             && size > 0;
         let _ = RegCloseKey(hkey);
         exists
@@ -154,7 +155,9 @@ pub fn set_autostart(enable: bool) -> Result<bool, String> {
             let exe_lower = exe.to_string_lossy().to_lowercase();
             if exe_lower.contains(r"target\debug") || exe_lower.contains("target/debug") {
                 let _ = RegCloseKey(hkey);
-                return Err("当前为调试版 (target\\debug)，已阻止注册自启动，请使用正式安装版".into());
+                return Err(
+                    "当前为调试版 (target\\debug)，已阻止注册自启动，请使用正式安装版".into(),
+                );
             }
             let val = format!("\"{}\"", exe.to_string_lossy());
             let wide: Vec<u16> = val.encode_utf16().chain(std::iter::once(0)).collect();

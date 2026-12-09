@@ -11,7 +11,9 @@ use windows::Win32::System::DataExchange::{
     AddClipboardFormatListener, CloseClipboard, EmptyClipboard, GetClipboardData,
     IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
 };
-use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
+use windows::Win32::System::Memory::{
+    GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, RegisterClassW,
     TranslateMessage, CW_USEDEFAULT, MSG, SPI_SETDESKWALLPAPER, WINDOW_EX_STYLE, WINDOW_STYLE,
@@ -35,7 +37,8 @@ pub fn set_clipboard_watch_enabled(enabled: bool) {
 
 fn is_confidential_clipboard() -> bool {
     unsafe {
-        let fmt_exclude = RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing"));
+        let fmt_exclude =
+            RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing"));
         if fmt_exclude != 0 && IsClipboardFormatAvailable(fmt_exclude).is_ok() {
             return true;
         }
@@ -102,7 +105,9 @@ fn clip_images_dir() -> Option<PathBuf> {
 
 /// 只保留最近 CLIP_IMAGE_KEEP 张，防止截图缓存无限膨胀
 fn cleanup_clip_images(dir: &PathBuf) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
     let mut files: Vec<(PathBuf, std::time::SystemTime)> = entries
         .filter_map(|e| e.ok())
         .filter(|e| e.path().extension().map(|x| x == "png").unwrap_or(false))
@@ -190,7 +195,11 @@ fn dib_to_png(buf: &[u8]) -> Option<Vec<u8>> {
     }
     if bpp <= 8 {
         let clr_used = le_u32(32) as usize;
-        pixel_off += if clr_used > 0 { clr_used * 4 } else { (1 << bpp) * 4 };
+        pixel_off += if clr_used > 0 {
+            clr_used * 4
+        } else {
+            (1 << bpp) * 4
+        };
     }
     let stride = (width * bpp).div_ceil(32) * 4;
     if pixel_off + stride * height > buf.len() {
@@ -255,7 +264,11 @@ mod tests {
         // PNG 是顶行在前：内存里的第二条存储行（R=20）是图像顶行
         assert_eq!(out[0], 20);
         assert_eq!(out[3], 255, "alpha=0 应修正为不透明");
-        assert_eq!(out[(w * h - 1) * 4], 10, "内存里的第一条存储行（R=10）是图像底行");
+        assert_eq!(
+            out[(w * h - 1) * 4],
+            10,
+            "内存里的第一条存储行（R=10）是图像底行"
+        );
     }
 
     /// 负样本：压缩格式不支持 / 数据不完整时应返回 None 而不是 panic

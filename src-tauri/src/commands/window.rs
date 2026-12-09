@@ -13,6 +13,14 @@ use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 #[tauri::command]
 pub fn set_peek_mode(window: tauri::WebviewWindow, peek: bool, state: State<AppState>) {
     state.is_peeking.store(peek, Ordering::SeqCst);
+    crate::diag::log(
+        "peek",
+        if peek {
+            "进入顶部呼出"
+        } else {
+            "退出顶部呼出"
+        },
+    );
     if peek {
         if let Ok(mut guard) = state.rects.lock() {
             guard.clear();
@@ -75,6 +83,14 @@ pub fn get_native_desktop_icons_hidden(state: State<AppState>) -> bool {
 #[tauri::command]
 pub fn set_interacting(active: bool, state: State<AppState>) {
     state.is_interacting.store(active, Ordering::SeqCst);
+    crate::diag::log(
+        "modal",
+        if active {
+            "弹窗打开"
+        } else {
+            "弹窗关闭"
+        },
+    );
     // 弹窗打开时立刻整窗可点，关闭时按命中区恢复穿透。
     // 只改标志位的话要等下一次鼠标移动才生效，弹窗按钮可能第一下点不动。
     if active {

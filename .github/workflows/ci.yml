@@ -26,6 +26,10 @@ jobs:
       - name: Lint frontend
         run: node tests/frontend/lint.js
 
+      # 发版要同步 5 处版本号，漏一处就是「标了新版本但下载链接还是旧的」
+      - name: Check version consistency
+        run: node tests/version-check.js
+
   clippy-and-test:
     runs-on: windows-latest
     defaults:
@@ -38,12 +42,15 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
+          components: clippy, rustfmt
 
       - name: Cache Rust
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+
+      - name: Format
+        run: cargo fmt --all -- --check
 
       - name: Clippy
         run: cargo clippy --all-targets -- -D warnings

@@ -6,15 +6,20 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use tauri::{PhysicalPosition, PhysicalSize, WebviewWindow};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{BOOL, HWND, LPARAM, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTOPRIMARY};
-use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTOPRIMARY,
+};
+use windows::Win32::System::Threading::{
+    OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowExW, FindWindowW, GetSystemMetrics, GetWindowLongPtrW,
-    IsIconic, IsWindowVisible, SendMessageTimeoutW, SetForegroundWindow, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, SystemParametersInfoW, GWL_EXSTYLE, HWND_BOTTOM,
-    HWND_TOPMOST, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
-    SPI_GETWORKAREA, SMTO_ABORTIFHUNG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_RESTORE,
-    SW_SHOW, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WM_COMMAND, WM_CONTEXTMENU, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    EnumWindows, FindWindowExW, FindWindowW, GetSystemMetrics, GetWindowLongPtrW, IsIconic,
+    IsWindowVisible, SendMessageTimeoutW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, SystemParametersInfoW, GWL_EXSTYLE, HWND_BOTTOM, HWND_TOPMOST, SMTO_ABORTIFHUNG,
+    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SPI_GETWORKAREA,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_RESTORE, SW_SHOW,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WM_COMMAND, WM_CONTEXTMENU, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW,
 };
 
 static GUARD_CHILD_PID: AtomicU32 = AtomicU32::new(0);
@@ -92,7 +97,12 @@ fn spawn_watchdog_if_needed() {
 }
 
 unsafe extern "system" fn find_shelldll_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
-    if let Ok(view) = FindWindowExW(hwnd, HWND::default(), w!("SHELLDLL_DefView"), PCWSTR::null()) {
+    if let Ok(view) = FindWindowExW(
+        hwnd,
+        HWND::default(),
+        w!("SHELLDLL_DefView"),
+        PCWSTR::null(),
+    ) {
         if !view.0.is_null() {
             let target = lparam.0 as *mut HWND;
             *target = view;
@@ -106,9 +116,12 @@ fn find_shell_view() -> HWND {
     unsafe {
         let mut def_view = HWND::default();
         if let Ok(progman) = FindWindowW(w!("Progman"), PCWSTR::null()) {
-            if let Ok(view) =
-                FindWindowExW(progman, HWND::default(), w!("SHELLDLL_DefView"), PCWSTR::null())
-            {
+            if let Ok(view) = FindWindowExW(
+                progman,
+                HWND::default(),
+                w!("SHELLDLL_DefView"),
+                PCWSTR::null(),
+            ) {
                 def_view = view;
             }
         }
@@ -124,8 +137,13 @@ fn find_shell_view() -> HWND {
 
 fn find_list_view(def_view: HWND) -> HWND {
     unsafe {
-        FindWindowExW(def_view, HWND::default(), w!("SysListView32"), PCWSTR::null())
-            .unwrap_or_default()
+        FindWindowExW(
+            def_view,
+            HWND::default(),
+            w!("SysListView32"),
+            PCWSTR::null(),
+        )
+        .unwrap_or_default()
     }
 }
 
@@ -306,17 +324,18 @@ pub fn apply_virtual_screen_bounds(window: &WebviewWindow) {
         }
 
         if vw > 0 && vh > 0 {
-            let top = if has_work && work.top > vy { work.top } else { vy };
+            let top = if has_work && work.top > vy {
+                work.top
+            } else {
+                vy
+            };
             let bottom = if has_work && work.bottom < vy + vh {
                 work.bottom
             } else {
                 vy + vh
             };
             let _ = window.set_position(PhysicalPosition::new(vx, top));
-            let _ = window.set_size(PhysicalSize::new(
-                vw as u32,
-                (bottom - top).max(400) as u32,
-            ));
+            let _ = window.set_size(PhysicalSize::new(vw as u32, (bottom - top).max(400) as u32));
         }
     }
 }

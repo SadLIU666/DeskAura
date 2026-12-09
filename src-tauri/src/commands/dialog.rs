@@ -36,7 +36,8 @@ fn pick_path_with_dialog(folders_only: bool) -> Option<String> {
 
 /// 主窗口此刻是否应该处于「置顶」：弹窗打开期间置顶，但系统对话框期间必须让位
 fn effective_foreground(state: &State<AppState>) -> bool {
-    state.modal_foreground.load(Ordering::SeqCst) && !state.system_dialog_open.load(Ordering::SeqCst)
+    state.modal_foreground.load(Ordering::SeqCst)
+        && !state.system_dialog_open.load(Ordering::SeqCst)
 }
 
 fn apply_main_foreground(app: &tauri::AppHandle, topmost: bool) {

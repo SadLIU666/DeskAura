@@ -191,6 +191,7 @@ pub async fn trash_item(path: String) -> Result<(), String> {
         };
         let res = SHFileOperationW(&mut op);
         if res != 0 {
+            crate::diag::log("file", format!("移入回收站失败 {}：错误码 {}", norm, res));
             return Err(format!(
                 "{}（错误码 {} / 0x{:X}）",
                 file_op_error_text(res),
@@ -201,12 +202,17 @@ pub async fn trash_item(path: String) -> Result<(), String> {
         // 返回 0 但被中止也是「什么都没发生」：以前这里当成成功，
         // 用户看到「已移入回收站」而文件还在，就是现在反馈的现象之一
         if op.fAnyOperationsAborted.as_bool() {
+            crate::diag::log("file", format!("移入回收站被中止 {}", norm));
             return Err("删除被中止：文件可能被占用，或被安全软件拦截".into());
         }
         if !norm.is_empty() && std::path::Path::new(&norm).exists() {
-            return Err("系统报告删除成功，但文件仍然存在（可能被其它程序立即恢复或被拦截）".into());
+            crate::diag::log("file", format!("移入回收站后文件仍在 {}", norm));
+            return Err(
+                "系统报告删除成功，但文件仍然存在（可能被其它程序立即恢复或被拦截）".into(),
+            );
         }
     }
+    crate::diag::log("file", format!("已移入回收站 {}", norm));
     Ok(())
 }
 
@@ -232,19 +238,37 @@ fn looks_too_dangerous(p: &Path) -> bool {
 pub async fn delete_item_permanent(path: String) -> Result<(), String> {
     let p = PathBuf::from(path.replace('/', "\\"));
     if looks_too_dangerous(&p) {
+        crate::diag::log("file", format!("彻底删除被拒绝（危险路径）{}", p.display()));
         return Err("为防误删，盘根目录、Windows 目录与用户目录本身不允许彻底删除".into());
     }
     if !p.exists() {
+        crate::diag::log("file", format!("彻底删除失败（已不存在）{}", p.display()));
         return Err("文件已不存在，可能被其它程序移动或删除".into());
     }
     let is_dir = p.is_dir();
-    let res = if is_dir { fs::remove_dir_all(&p) } else { fs::remove_file(&p) };
-    res.map_err(|e| match e.kind() {
-        std::io::ErrorKind::PermissionDenied => {
-            format!("拒绝访问：文件可能被占用或需要管理员权限（{}）", e)
+    let res = if is_dir {
+        fs::remove_dir_all(&p)
+    } else {
+        fs::remove_file(&p)
+    };
+    res.map_err(|e| {
+        crate::diag::log("file", format!("彻底删除失败 {}：{}", p.display(), e));
+        match e.kind() {
+            std::io::ErrorKind::PermissionDenied => {
+                format!("拒绝访问：文件可能被占用或需要管理员权限（{}）", e)
+            }
+            _ => format!("删除失败：{}", e),
         }
-        _ => format!("删除失败：{}", e),
-    })
+    })?;
+    crate::diag::log(
+        "file",
+        format!(
+            "已彻底删除 {}（{}）",
+            p.display(),
+            if is_dir { "目录" } else { "文件" }
+        ),
+    );
+    Ok(())
 }
 
 #[tauri::command]
@@ -307,11 +331,8 @@ mod move_policy_tests {
     use std::path::PathBuf;
 
     fn probe_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "deskaura_move_{}_{}",
-            tag,
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("deskaura_move_{}_{}", tag, std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -404,8 +425,14 @@ mod delete_guard_tests {
     #[test]
     fn allows_ordinary_files_and_folders() {
         let profile = std::env::var("USERPROFILE").unwrap_or_default();
-        assert!(!looks_too_dangerous(Path::new(&format!(r"{}\Desktop\a.txt", profile))));
-        assert!(!looks_too_dangerous(Path::new(&format!(r"{}\Desktop\子目录", profile))));
+        assert!(!looks_too_dangerous(Path::new(&format!(
+            r"{}\Desktop\a.txt",
+            profile
+        ))));
+        assert!(!looks_too_dangerous(Path::new(&format!(
+            r"{}\Desktop\子目录",
+            profile
+        ))));
         assert!(!looks_too_dangerous(Path::new(r"D:\data\x.zip")));
     }
 }

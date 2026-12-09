@@ -47,15 +47,23 @@ pub fn load_disk_cache(path: &Path) -> HashMap<String, IconCacheEntry> {
                 .and_then(|s| serde_json::from_str::<HashMap<String, String>>(&s).ok())
                 .map(|m| {
                     m.into_iter()
-                        .map(|(k, v)| (k, IconCacheEntry { data: v, touched: 0, modified: 0 }))
+                        .map(|(k, v)| {
+                            (
+                                k,
+                                IconCacheEntry {
+                                    data: v,
+                                    touched: 0,
+                                    modified: 0,
+                                },
+                            )
+                        })
                         .collect()
                 })
                 .unwrap_or_default();
         }
     };
 
-    let entries: HashMap<String, IconCacheEntry> =
-        serde_json::from_str(&raw).unwrap_or_default();
+    let entries: HashMap<String, IconCacheEntry> = serde_json::from_str(&raw).unwrap_or_default();
     let now = std::time::SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -202,7 +210,10 @@ pub fn extract_native_icon(path: &Path) -> Option<String> {
             writer.write_image_data(&buf).ok()?;
         }
 
-        Some(format!("data:image/png;base64,{}", STANDARD.encode(&png_bytes)))
+        Some(format!(
+            "data:image/png;base64,{}",
+            STANDARD.encode(&png_bytes)
+        ))
     }
 }
 
@@ -333,7 +344,11 @@ pub fn extract_wallpaper_tint() -> Option<WallpaperTint> {
             let r = chunk[2] as f64;
             let max_c = r.max(g).max(b);
             let min_c = r.min(g).min(b);
-            let sat = if max_c > 1.0 { (max_c - min_c) / max_c } else { 0.0 };
+            let sat = if max_c > 1.0 {
+                (max_c - min_c) / max_c
+            } else {
+                0.0
+            };
             let lum = (r * 0.299 + g * 0.587 + b * 0.114) / 255.0;
             lum_sum += lum;
             px_count += 1;
@@ -364,7 +379,11 @@ mod wallpaper_tests {
     #[test]
     fn wallpaper_tint_smoke() {
         if let Some(t) = extract_wallpaper_tint() {
-            assert!((0.0..=1.0).contains(&t.luminance), "亮度应在 0..=1 之间：{}", t.luminance);
+            assert!(
+                (0.0..=1.0).contains(&t.luminance),
+                "亮度应在 0..=1 之间：{}",
+                t.luminance
+            );
         }
     }
 }

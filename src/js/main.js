@@ -96,28 +96,10 @@
     } catch (_) {}
   }
 
-  // ===== 待办到点提醒（低频轮询 + 系统通知，仅命中未提醒项） =====
-  let lastTodoCheck = 0;
-  setInterval(() => {
-    const now = Date.now();
-    if (now - lastTodoCheck < 18000) return;
-    lastTodoCheck = now;
-    let fired = false;
-    todoList.forEach(t => {
-      if (!t.done && !t.reminded && t.due) {
-        const ts = new Date(t.due).getTime();
-        if (ts && ts <= now) {
-          t.reminded = true;
-          fired = true;
-          if (invoke) invoke('notify_todo', { title: '⏰ DeskAura 待办提醒', body: t.text }).catch(() => {});
-        }
-      }
-    });
-    if (fired) {
-      saveWidgetData();
-      renderDesktop(searchInput.value);
-    }
-  }, 6000);
+  // ===== 待办到点提醒 =====
+  // 排期逻辑在 state.js（scheduleTodoReminder / fireDueTodos）：按最近一条到期时间挂单次定时器，
+  // 待办一改就重排。这里只需要启动时排一次 —— 之后所有改动都会经 saveWidgetData 自动重排。
+  scheduleTodoReminder();
 
   let lastNativeHidden = hideNativeDeskIcons;
   if (listen) {

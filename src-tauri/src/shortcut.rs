@@ -76,7 +76,10 @@ pub fn refresh_deskaura_shortcuts() -> usize {
                     Ok(p) => p,
                     Err(_) => continue,
                 };
-                if persist.Load(PCWSTR(path_w.as_ptr()), STGM_READWRITE).is_err() {
+                if persist
+                    .Load(PCWSTR(path_w.as_ptr()), STGM_READWRITE)
+                    .is_err()
+                {
                     continue;
                 }
                 // 以快捷方式自身的目标为准：只处理指向 deskaura.exe 的 .lnk，
@@ -94,9 +97,7 @@ pub fn refresh_deskaura_shortcuts() -> usize {
                 } else {
                     String::new()
                 };
-                if !target.is_empty()
-                    && !target.to_ascii_lowercase().ends_with("deskaura.exe")
-                {
+                if !target.is_empty() && !target.to_ascii_lowercase().ends_with("deskaura.exe") {
                     continue;
                 }
                 let icon_path = if target.is_empty() {

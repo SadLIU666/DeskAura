@@ -303,11 +303,7 @@ enum HotkeyCmd {
 static CMD_TX: OnceLock<Sender<HotkeyCmd>> = OnceLock::new();
 static HOTKEY_TID: AtomicU32 = AtomicU32::new(0);
 
-pub fn spawn_hotkey_layer(
-    app: AppHandle,
-    window: WebviewWindow,
-    peeking: Arc<AtomicBool>,
-) {
+pub fn spawn_hotkey_layer(app: AppHandle, window: WebviewWindow, peeking: Arc<AtomicBool>) {
     let (tx, rx) = mpsc::channel::<HotkeyCmd>();
     let _ = CMD_TX.set(tx);
 
@@ -380,9 +376,7 @@ pub fn spawn_hotkey_layer(
 /// 让热键线程按新配置重新注册（同步等待结果，最多 3 秒）
 fn request_apply(map: HotkeyMap) -> Result<Vec<String>, String> {
     let (reply_tx, reply_rx) = mpsc::channel::<ApplyResult>();
-    let sender = CMD_TX
-        .get()
-        .ok_or_else(|| "热键线程尚未就绪".to_string())?;
+    let sender = CMD_TX.get().ok_or_else(|| "热键线程尚未就绪".to_string())?;
     sender
         .send(HotkeyCmd::Apply(map, reply_tx))
         .map_err(|e| e.to_string())?;

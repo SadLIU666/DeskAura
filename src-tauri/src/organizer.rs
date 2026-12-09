@@ -2,12 +2,12 @@ use crate::desktop::{
     ensure_desktop_layer_zorder, ensure_window_matches_virtual_screen,
     native_desktop_icons_actually_visible, set_native_desktop_icons_visible,
 };
+use notify::Watcher;
 use serde_json::json;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use notify::Watcher;
 use std::sync::{mpsc, Arc};
 use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
@@ -24,7 +24,9 @@ const CALIBRATION_INTERVAL: Duration = Duration::from_secs(3);
 /// 公共桌面（所有用户共享的那一个）。必须问系统要，不能写死
 /// `C:\Users\Public\Desktop`：系统盘不是 C、或该目录被重定向时写死的路径会扫不到。
 fn public_desktop_dir() -> Option<PathBuf> {
-    use windows::Win32::UI::Shell::{SHGetKnownFolderPath, FOLDERID_PublicDesktop, KF_FLAG_DEFAULT};
+    use windows::Win32::UI::Shell::{
+        FOLDERID_PublicDesktop, SHGetKnownFolderPath, KF_FLAG_DEFAULT,
+    };
     unsafe {
         let pwz = SHGetKnownFolderPath(&FOLDERID_PublicDesktop, KF_FLAG_DEFAULT, None).ok()?;
         let path = pwz.to_string().ok();
@@ -49,8 +51,7 @@ pub fn desktop_scan_paths() -> Vec<PathBuf> {
 }
 
 pub fn is_bundle_folder_name(name: &str) -> bool {
-    name.eq_ignore_ascii_case("新建文件")
-        || (name.starts_with("新建文件 (") && name.ends_with(')'))
+    name.eq_ignore_ascii_case("新建文件") || (name.starts_with("新建文件 (") && name.ends_with(')'))
 }
 
 fn is_auto_organize_excluded(name: &str) -> bool {
@@ -133,10 +134,11 @@ pub fn spawn_auto_organizer(
     thread::spawn(move || {
         // 事件驱动：文件系统 watcher 直接唤醒本线程，空闲时零轮询
         let (event_tx, event_rx) = mpsc::channel::<()>();
-        let watcher_result = notify::recommended_watcher(move |_res: Result<notify::Event, notify::Error>| {
-            // 任何文件系统事件（含错误路径变化）都唤醒扫描
-            let _ = event_tx.send(());
-        });
+        let watcher_result =
+            notify::recommended_watcher(move |_res: Result<notify::Event, notify::Error>| {
+                // 任何文件系统事件（含错误路径变化）都唤醒扫描
+                let _ = event_tx.send(());
+            });
         let mut watcher = watcher_result.ok();
         if let Some(ref mut w) = watcher {
             for dir in desktop_scan_paths() {
@@ -232,7 +234,9 @@ pub fn spawn_auto_organizer(
             let now = Instant::now();
             let mut ready = Vec::new();
             for path in newcomers {
-                let Some(name_os) = path.file_name() else { continue };
+                let Some(name_os) = path.file_name() else {
+                    continue;
+                };
                 if is_auto_organize_excluded(&name_os.to_string_lossy())
                     // 隐藏 / 系统文件在资源管理器里本来就看不见，不该被当成「新出现的桌面文件」抓走
                     || crate::util::is_hidden_or_system(&path)
@@ -242,7 +246,11 @@ pub fn spawn_auto_organizer(
                 let sig = signature(&path);
                 pending.insert(
                     path.clone(),
-                    PendingEntry { sig, since: now, retries: 0 },
+                    PendingEntry {
+                        sig,
+                        since: now,
+                        retries: 0,
+                    },
                 );
             }
 
@@ -259,7 +267,9 @@ pub fn spawn_auto_organizer(
             }
 
             for path in ready {
-                let Some(root) = path.parent().map(|p| p.to_path_buf()) else { continue };
+                let Some(root) = path.parent().map(|p| p.to_path_buf()) else {
+                    continue;
+                };
                 match move_new_item_into_bundle(&path, &root) {
                     Ok(dest) => {
                         pending.remove(&path);
@@ -269,7 +279,11 @@ pub fn spawn_auto_organizer(
                             .unwrap_or_default()
                             .to_string_lossy()
                             .to_string();
-                        let folder = dest.parent().unwrap_or(Path::new("")).to_string_lossy().to_string();
+                        let folder = dest
+                            .parent()
+                            .unwrap_or(Path::new(""))
+                            .to_string_lossy()
+                            .to_string();
                         let _ = app.emit(
                             "auto-organized",
                             json!({ "name": label, "folder": folder, "path": dest.to_string_lossy() }),

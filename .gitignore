@@ -25,3 +25,7 @@ icon_cache_v1.json
 
 # 本地遗留的打包压缩包
 DeskAura_*.zip
+
+# 本地试验 / 工具产物（与 DeskAura 无关，不入库）
+liquid-glass-site/
+.trae-html-share-packages/
