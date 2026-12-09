@@ -15,6 +15,15 @@
   // 否则只是被拖拽限位夹到右边，不应该自动收起（长条盒子尤其明显）
   const DOCK_TRIGGER = 10;
   let boxCollisionEnabled = localStorage.getItem('deskaura_box_collision') !== '0';
+  // 排列 / 布局预设是否保留盒子原尺寸：默认只挪位置、不改宽高。
+  // 用户反馈「自动排列会改变我原来的窗口大小布局」，所以默认开启；
+  // 关掉后回到旧的「按预设统一尺寸」行为。
+  let layoutKeepSize = localStorage.getItem('deskaura_layout_keep_size') !== '0';
+
+  function setLayoutKeepSize(v) {
+    layoutKeepSize = !!v;
+    localStorage.setItem('deskaura_layout_keep_size', layoutKeepSize ? '1' : '0');
+  }
 
   // 只有「不太宽」的盒子才自动收起：长条盒子收起来只剩一条窄缝，
   // 视觉上等于消失，直接贴靠边缘保持可见更合理
@@ -381,11 +390,100 @@
   }
 
   // ===== 一键布局预设 =====
-  // 只有「一键整齐排列」一种排法，盒子多了或屏幕换了就得手工再调。
-  // 这里给三种常用排法，并且改动前先存撤销快照（见 saveLayoutUndoSnapshot）。
-  //   grid    等宽网格：列数按屏幕宽高比取，尽量让每个格子接近正方形
+  // 改动前先存撤销快照（见 saveLayoutUndoSnapshot）。
+  // 默认保留每个盒子的原尺寸、只挪位置（layoutKeepSize），放不下就如实提示而不是偷偷缩小；
+  // 关掉「保持盒子尺寸」后回到旧的「按预设统一尺寸」行为。
+  //   grid    网格：保留尺寸时按原宽高从左到右排，超出可用宽度就换行
   //   cascade 阶梯错位：每个盒子比上一个右移 + 下移一段，层次分明
-  //   stack   单列堆叠：宽度拉到上限居中，竖向依次排开
+  //   stack   单列堆叠：竖向依次排开（保留尺寸时居中，不再强拉宽度）
+  //   sides   两侧留空：左右两列贴边、中间留空，单侧放不下时同侧向内再开一列
+  //
+  // 只挪位置、不改尺寸的防重叠：实在放不下就保留原位（允许重叠），
+  // 交给 hasRealOverlap 如实提示，绝不把用户摆好的盒子缩小。
+  function deoverlapKeepSize(list) {
+    let moved = false;
+    const placed = [];
+    list.forEach(b => {
+      const rect = getBoxBounds(b);
+      if (placed.some(p => rectsOverlap(rect, p, BOX_MARGIN))) {
+        const spot = placeRectFree(rect.w, rect.h, b.x, b.y, b.id);
+        if (spot) { b.x = spot.x; b.y = spot.y; moved = true; }
+      }
+      placed.push(getBoxBounds(b));
+    });
+    return moved;
+  }
+
+  // 把一组盒子按可用高度切成若干列（保持原有顺序与尺寸）
+  function packColumns(list, availH, gap) {
+    const cols = [];
+    let cur = [], curH = 0;
+    list.forEach(b => {
+      const h = getBoxBounds(b).h;
+      if (cur.length && curH + gap + h > availH) { cols.push(cur); cur = []; curH = 0; }
+      curH += (cur.length ? gap : 0) + h;
+      cur.push(b);
+    });
+    if (cur.length) cols.push(cur);
+    return cols;
+  }
+
+  // 保留尺寸的排法（只写 x / y，不碰 w / h，也不展开收起的盒子）
+  function applyLayoutPresetKeepSize(kind, active, g) {
+    const { left, top, gap, availW, availH, vw } = g;
+    if (kind === 'cascade') {
+      const stepX = Math.max(24, Math.round(availW * 0.05));
+      const stepY = Math.max(20, Math.round(availH * 0.05));
+      active.forEach((b, i) => {
+        const r = getBoxBounds(b);
+        const c = clampCoordsToScreen(left + stepX * i, top + stepY * i, r.w, r.h);
+        b.x = c.x;
+        b.y = c.y;
+      });
+    } else if (kind === 'stack') {
+      let y = top;
+      active.forEach(b => {
+        const r = getBoxBounds(b);
+        b.x = Math.round(left + Math.max(0, (availW - r.w) / 2));
+        b.y = Math.round(y);
+        y += r.h + gap;
+      });
+    } else if (kind === 'sides') {
+      // 按当前顺序交替分到左右两侧；左列从屏幕左边往右排，右列从右边往左排，
+      // 尽量保住中间的空档。
+      const leftList = [], rightList = [];
+      active.forEach((b, i) => (i % 2 === 0 ? leftList : rightList).push(b));
+      const placeSide = (list, fromRight) => {
+        let edge = fromRight ? vw - left : left;
+        packColumns(list, availH, gap).forEach(col => {
+          const colW = Math.max(...col.map(b => getBoxBounds(b).w));
+          const colX = fromRight ? edge - colW : edge;
+          let y = top;
+          col.forEach(b => {
+            const r = getBoxBounds(b);
+            b.x = Math.round(fromRight ? colX + colW - r.w : colX);
+            b.y = Math.round(y);
+            y += r.h + gap;
+          });
+          edge = fromRight ? colX - gap : colX + colW + gap;
+        });
+      };
+      placeSide(leftList, false);
+      placeSide(rightList, true);
+    } else {
+      let x = left, y = top, rowH = 0;
+      active.forEach(b => {
+        const r = getBoxBounds(b);
+        if (x > left && x + r.w > left + availW) { x = left; y += rowH + gap; rowH = 0; }
+        b.x = Math.round(x);
+        b.y = Math.round(y);
+        x += r.w + gap;
+        rowH = Math.max(rowH, r.h);
+      });
+    }
+    deoverlapKeepSize(active);
+  }
+
   function applyLayoutPreset(kind) {
     const active = boxes.filter(b => !b.edgeDock);
     if (!active.length) {
@@ -399,8 +497,12 @@
     const gap = BOX_MARGIN + 4;
     const availW = Math.max(320, vw - left * 2);
     const availH = Math.max(240, vh - top - 40);
+    // 「两侧留空」本身就依赖原尺寸，永远走保留尺寸分支
+    const keep = layoutKeepSize || kind === 'sides';
 
-    if (kind === 'cascade') {
+    if (keep) {
+      applyLayoutPresetKeepSize(kind, active, { left, top, gap, availW, availH, vw, vh });
+    } else if (kind === 'cascade') {
       const stepX = Math.max(24, Math.round(availW * 0.05));
       const stepY = Math.max(20, Math.round(availH * 0.05));
       active.forEach((b, i) => {
@@ -440,8 +542,13 @@
       });
     }
 
-    // 预设只负责「摆成想要的形状」，残余重合交给防重叠引擎兜底
-    deoverlapAllBoxes();
+    if (keep) {
+      // 保留尺寸时不能再用会收缩盒子的 deoverlapAllBoxes
+      if (hasRealOverlap()) showToast('屏幕放不下，部分盒子仍有重叠（尺寸已保留，可手动微调）');
+    } else {
+      // 预设只负责「摆成想要的形状」，残余重合交给防重叠引擎兜底
+      deoverlapAllBoxes();
+    }
     saveState();
     renderDesktop(document.getElementById('search-input').value);
     if (typeof invalidateBoxRects === 'function') invalidateBoxRects();

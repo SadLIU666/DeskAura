@@ -93,11 +93,16 @@
     reportUiError('REJ', ev.reason);
   });
 
-  // 渲染自检：把首屏渲染结果写进窗口标题（只写一次），开发时窗口不占屏幕也能确认界面正常
+  // 渲染自检：把首屏渲染结果写进窗口标题（只写一次），开发时窗口不占屏幕也能确认界面正常。
+  // 只在调试开关（localStorage.deskaura_debug = '1'）打开时启用，且最多轮询 30 秒，
+  // 避免渲染失败时永久空转、也避免生产环境改掉窗口标题。
   (function selfCheckTitle() {
+    if (localStorage.getItem('deskaura_debug') !== '1') return;
     let done = false;
+    let tries = 0;
     const timer = setInterval(() => {
       if (done) return;
+      if (++tries > 60) { clearInterval(timer); return; }
       const boxesN = document.querySelectorAll('.fence-box').length;
       if (!boxesN) return;
       const iconsN = document.querySelectorAll('.icon-card').length;

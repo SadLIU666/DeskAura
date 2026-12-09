@@ -41,3 +41,42 @@ jobs:
             完整说明见仓库 README。
           releaseDraft: false
           prerelease: false
+
+  # 发版后自动回填 winget 清单：版本号、下载地址与安装包 SHA256 一次同步，
+  # 省掉每次手动下载安装包算哈希再提交的一步。
+  winget-manifest:
+    runs-on: ubuntu-latest
+    needs: build-and-release
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: 下载安装包并回填清单
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${{ github.ref_name }}"
+          ver="${tag#v}"
+          asset="DeskAura_${ver}_x64-setup.exe"
+          gh release download "$tag" -p "$asset" -D /tmp --clobber
+          sha=$(sha256sum "/tmp/$asset" | awk '{print toupper($1)}')
+          f=dist/winget/SadLIU666.DeskAura.installer.yaml
+          sed -i -E "s|^PackageVersion:.*|PackageVersion: ${ver}|" "$f"
+          sed -i -E "s|^([[:space:]]*InstallerUrl:).*|\1 https://github.com/${{ github.repository }}/releases/download/${tag}/${asset}|" "$f"
+          sed -i -E "s|^([[:space:]]*InstallerSha256:).*|\1 ${sha}|" "$f"
+          echo "SHA256=${sha}"
+
+      - name: 提交并推送
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet; then
+            echo "清单无变化，跳过提交"
+            exit 0
+          fi
+          git add dist/winget/SadLIU666.DeskAura.installer.yaml
+          git commit -m "docs: 同步 ${{ github.ref_name }} winget 清单 SHA256"
+          git push origin HEAD:main

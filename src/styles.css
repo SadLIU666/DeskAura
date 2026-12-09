@@ -544,6 +544,9 @@ body.peek-active #peek-backdrop { opacity: 1; pointer-events: auto; }
 .ctx-item.danger:hover { background: rgba(239, 68, 68, 0.28); }
 .ctx-item.disabled { opacity: 0.38; cursor: default; }
 .ctx-item.disabled:hover { background: transparent; box-shadow: none; }
+/* 键盘导航当前项：与 hover 同款高亮再加一圈描边，鼠标与键盘一眼能分清 */
+.ctx-item.ctx-focus { background: linear-gradient(90deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.1)); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.38); outline: none; }
+.ctx-item.danger.ctx-focus { background: rgba(239, 68, 68, 0.34); box-shadow: inset 0 0 0 1px rgba(252, 165, 165, 0.6); }
 .ctx-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ctx-hint { flex: none; font-size: 10px; letter-spacing: 0.3px; color: rgba(255, 255, 255, 0.42); }
 .ctx-sep { height: 1px; background: rgba(255, 255, 255, 0.1); margin: 3px 6px; }
@@ -881,5 +884,22 @@ body.fx-low .fence-box::before { animation: none !important; }
   .fence-box::before,
   .dock-grip,
   .hk-btn.recording { animation: none !important; }
+}
+
+/* 高对比度：系统开启「高对比度」后，玻璃层的半透明衬底与细描边会看不清，
+   这里统一加粗描边、提高衬底与文字的不透明度。 */
+@media (prefers-contrast: more) {
+  .fence-box,
+  #ctx-menu,
+  #control-pill,
+  #toast {
+    border-color: rgba(255, 255, 255, 0.85) !important;
+  }
+  .fence-box { background: rgba(10, 14, 24, 0.88) !important; }
+  .ctx-item:hover,
+  .ctx-item.ctx-focus { background: rgba(255, 255, 255, 0.3) !important; }
+  .ctx-item.disabled { opacity: 0.62 !important; }
+  .ctx-hint { color: rgba(255, 255, 255, 0.88) !important; }
+  .ctx-sep { background: rgba(255, 255, 255, 0.45) !important; }
 }
 

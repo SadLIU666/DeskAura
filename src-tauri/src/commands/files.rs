@@ -11,7 +11,7 @@ use windows::Win32::UI::Shell::{
     SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_SILENT, FO_DELETE, SHFILEOPSTRUCTW,
 };
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_new_file_folder(base_dir: String, kind: String) -> Result<String, String> {
     let root = if base_dir.trim().is_empty() {
         dirs::desktop_dir().ok_or("无法获取桌面目录")?
@@ -34,7 +34,7 @@ pub fn create_new_file_folder(base_dir: String, kind: String) -> Result<String, 
 
 /// 桌面空白右键「新建」：在桌面（或归类文件夹）里直接创建条目。
 /// 不使用系统 shell 的新建流程 —— 原生桌面图标被隐藏时那条路会以 16389 失败。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_desktop_item(kind: String, in_bundle: bool) -> Result<String, String> {
     let desktop = dirs::desktop_dir().ok_or("无法获取桌面目录")?;
     let root = if in_bundle {
@@ -120,7 +120,7 @@ pub async fn move_item_to_folder(
 }
 
 /// 移动前查同名冲突：返回目标位置的完整路径，没有冲突返回 None。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn find_move_conflict(src_path: String, target_dir: String) -> Result<Option<String>, String> {
     let src = Path::new(&src_path);
     let target = Path::new(&target_dir);
@@ -136,7 +136,7 @@ pub fn find_move_conflict(src_path: String, target_dir: String) -> Result<Option
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn rename_item(src_path: String, new_name: String) -> Result<String, String> {
     let src = Path::new(&src_path);
     let parent = src.parent().ok_or("无法获取父目录")?;
@@ -271,17 +271,17 @@ pub async fn delete_item_permanent(path: String) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_as_admin(path: String) -> Result<(), String> {
     crate::file_actions::shell_exec("runas", &path, "")
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_item(path: String) -> Result<(), String> {
     crate::file_actions::shell_exec("open", &path, "")
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn reveal_in_explorer(path: String) -> Result<(), String> {
     let norm = path.replace('/', "\\");
     if !Path::new(&norm).exists() {
@@ -296,7 +296,7 @@ pub fn reveal_in_explorer(path: String) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn export_config_json(json_str: String) -> Result<String, String> {
     let desktop = dirs::desktop_dir().unwrap_or_else(|| PathBuf::from("."));
     let file_path = desktop.join("DeskAura_Backup.json");
@@ -306,7 +306,7 @@ pub fn export_config_json(json_str: String) -> Result<String, String> {
     Ok(p_str)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_note_to_bundle(title: String, content: String) -> Result<String, String> {
     let root = dirs::desktop_dir().ok_or("无法获取桌面目录")?;
     let folder = ensure_bundle_folder(&root)?;

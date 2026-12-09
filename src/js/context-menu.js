@@ -11,6 +11,9 @@
     const o = (opts && typeof opts === 'object') ? opts : { danger: !!opts };
     const div = document.createElement('div');
     div.className = 'ctx-item' + (o.danger ? ' danger' : '') + (o.disabled ? ' disabled' : '');
+    // 菜单项是 div，补上 menuitem 语义与可聚焦性，键盘才能操作（见文件末尾的键盘导航）
+    div.setAttribute('role', 'menuitem');
+    div.tabIndex = -1;
     const labelEl = document.createElement('span');
     labelEl.className = 'ctx-label';
     labelEl.textContent = label;
@@ -53,6 +56,8 @@
   function openMenuAt(x, y, owner = 'menu') {
     // 先显示到原点量真实尺寸，再按视口夹取，长菜单也不会被顶出屏幕
     ctxMenu.dataset.owner = owner;
+    ctxMenu.setAttribute('role', 'menu');
+    ctxMenu.querySelectorAll('.ctx-focus').forEach(i => i.classList.remove('ctx-focus'));
     ctxMenu.style.left = '0px';
     ctxMenu.style.top = '0px';
     ctxMenu.style.display = 'flex';
@@ -381,3 +386,40 @@
     if (ctxMenu.style.display === 'flex' && !e.target.closest('#ctx-menu, #btn-pill-more')) hideContextMenu();
   }, true);
   window.addEventListener('blur', () => hideContextMenu());
+
+  // ===== 菜单键盘导航 =====
+  // 菜单项是 div，以前只能靠鼠标点；这里补方向键 / Home / End / Enter / 空格 / Esc。
+  const menuItems = () => Array.from(ctxMenu.querySelectorAll('.ctx-item:not(.disabled)'));
+  function focusMenuItem(el) {
+    menuItems().forEach(i => i.classList.remove('ctx-focus'));
+    if (!el) return;
+    el.classList.add('ctx-focus');
+    if (typeof el.focus === 'function') {
+      try { el.focus({ preventScroll: true }); } catch (_) {}
+    }
+  }
+  window.addEventListener('keydown', (e) => {
+    if (ctxMenu.style.display !== 'flex') return;
+    const items = menuItems();
+    if (!items.length) return;
+    const cur = items.findIndex(i => i.classList.contains('ctx-focus'));
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const next = e.key === 'ArrowDown'
+        ? (cur + 1) % items.length
+        : (cur <= 0 ? items.length - 1 : cur - 1);
+      focusMenuItem(items[next]);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      focusMenuItem(items[0]);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      focusMenuItem(items[items.length - 1]);
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      const el = items[cur];
+      if (el) { e.preventDefault(); el.click(); }
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      hideContextMenu();
+    }
+  });

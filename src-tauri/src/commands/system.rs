@@ -102,12 +102,12 @@ fn find_uninstaller() -> Option<PathBuf> {
     p.is_file().then_some(p)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn uninstall_available() -> bool {
     find_uninstaller().is_some()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn uninstall_app(app: tauri::AppHandle) -> Result<(), String> {
     let Some(uninstaller) = find_uninstaller() else {
         // 便携版或 MSI 安装没有自带卸载器，退回系统「应用和功能」面板
@@ -138,7 +138,7 @@ pub fn uninstall_app(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn check_bundle_folder(base_dir: String) -> Option<String> {
     let root = if base_dir.trim().is_empty() {
         dirs::desktop_dir()?
@@ -155,7 +155,7 @@ pub fn set_clipboard_watch(enable: bool) -> bool {
     enable
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn write_clipboard_text(text: String) -> Result<(), String> {
     write_clipboard_unicode_text(&text)
 }
@@ -194,7 +194,7 @@ fn app_state_file_path() -> PathBuf {
 }
 
 /// 原子写入应用状态（.tmp 写入 -> 旧文件备份至 .bak -> 原子替换 state.json），防止掉电或异常退出写坏配置
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_app_state_atomic(json_str: String) -> Result<(), String> {
     serde_json::from_str::<serde_json::Value>(&json_str)
         .map_err(|e| format!("无效的状态 JSON: {e}"))?;
@@ -213,7 +213,7 @@ pub fn save_app_state_atomic(json_str: String) -> Result<(), String> {
 }
 
 /// 读取原子状态文件；主文件缺失或损坏时自动回退至 .bak 备份
-#[tauri::command]
+#[tauri::command(async)]
 pub fn load_app_state_atomic() -> Option<String> {
     let path = app_state_file_path();
     for cand in [path.clone(), path.with_extension("json.bak")] {

@@ -92,6 +92,23 @@
     '导出': 'Export',
     '导入恢复配置': 'Import and restore',
 
+    // 布局与排列
+    '布局与排列': 'Layout & Arrange',
+    '一键整齐排列': 'Tidy up boxes',
+    '将桌面上所有分类盒子重新排好（默认保留每个盒子原有尺寸）': 'Rearranges all boxes on the desktop (keeps each box size by default)',
+    '排列': 'Arrange',
+    '布局预设': 'Layout presets',
+    '四种常用排法一键套用：网格 / 阶梯错位 / 单列堆叠 / 两侧留空。贴边收起的盒子保持原位': 'Four one-click layouts: grid / cascade / single column / both sides. Edge-docked boxes stay put',
+    '网格': 'Grid',
+    '阶梯': 'Cascade',
+    '单列': 'Column',
+    '两侧': 'Sides',
+    '排列时保持盒子尺寸': 'Keep box sizes when arranging',
+    '开启后「排列」与布局预设只挪动位置，不改变盒子原有宽高；关闭则按预设统一尺寸': 'When on, arranging and presets only move boxes and never resize them; when off, presets unify sizes',
+    '撤销上次布局调整': 'Undo last layout change',
+    '分辨率变化时的自动迁移、布局预设都会先存快照，这里可以一键退回调整前': 'Auto migration on resolution change and layout presets save a snapshot first, so you can roll back here',
+    '撤销': 'Undo',
+
     // 提示语
     '天气缓存已清除，正在重新获取': 'Weather cache cleared, fetching again',
     '已恢复自动定位': 'Auto location restored',

@@ -89,6 +89,11 @@ function makeSandbox() {
       matchBoxRule,
       getBoxBounds,
       BOX_MARGIN,
+      applyLayoutPresetKeepSize,
+      deoverlapKeepSize,
+      packColumns,
+      setLayoutKeepSize,
+      get layoutKeepSize() { return layoutKeepSize; },
       get boxes() { return boxes; },
       set boxes(v) { boxes = v; },
       get manualMap() { return manualMap; },
@@ -262,6 +267,97 @@ test('deoverlapAllBoxes：已经摆好时不做任何改动', () => {
   ];
   api.boxCollisionEnabled = true;
   assert.strictEqual(api.deoverlapAllBoxes(), false);
+});
+
+// ================= 保留尺寸的布局预设 =================
+// 沙箱视口固定 1920×1080，body 上没有 ui-compact / ui-cozy，收起高度按 42 算。
+const GEOM = (() => {
+  const left = 24, top = 64, gap = 14 + 4;
+  const vw = 1920, vh = 1080;
+  return { left, top, gap, availW: vw - left * 2, availH: vh - top - 40, vw, vh };
+})();
+
+test('预设默认保留尺寸：开关默认开启，可显式关闭', () => {
+  assert.strictEqual(api.layoutKeepSize, true);
+  api.setLayoutKeepSize(false);
+  assert.strictEqual(api.layoutKeepSize, false);
+  api.setLayoutKeepSize(true);
+  assert.strictEqual(api.layoutKeepSize, true);
+});
+
+test('grid（保留尺寸）：只改位置，宽高与收起状态不变，超宽自动换行', () => {
+  const list = [
+    fileBox('a', { x: 0, y: 0, w: 700, h: 300 }),
+    fileBox('b', { x: 0, y: 0, w: 700, h: 300 }),
+    fileBox('c', { x: 0, y: 0, w: 700, h: 300 })
+  ];
+  api.boxes = list;
+  api.applyLayoutPresetKeepSize('grid', list, GEOM);
+  assert.deepStrictEqual(list.map(b => [b.w, b.h]), [[700, 300], [700, 300], [700, 300]]);
+  assert.strictEqual(list[0].x, 24);
+  assert.strictEqual(list[0].y, 64);
+  assert.strictEqual(list[1].x, 24 + 700 + GEOM.gap);
+  assert.strictEqual(list[1].y, 64);
+  // 第三个放不下，落到第二行
+  assert.strictEqual(list[2].x, 24);
+  assert.strictEqual(list[2].y, 64 + 300 + GEOM.gap);
+});
+
+test('sides：左右两列贴边、中间留空，尺寸不变', () => {
+  const list = [
+    fileBox('a', { x: 0, y: 0, w: 400, h: 200 }),
+    fileBox('b', { x: 0, y: 0, w: 400, h: 200 }),
+    fileBox('c', { x: 0, y: 0, w: 400, h: 200 }),
+    fileBox('d', { x: 0, y: 0, w: 400, h: 200 })
+  ];
+  api.boxes = list;
+  api.applyLayoutPresetKeepSize('sides', list, GEOM);
+  assert.deepStrictEqual(list.map(b => [b.w, b.h]), [[400, 200], [400, 200], [400, 200], [400, 200]]);
+  // 交替分到两侧：a、c 在左，b、d 在右
+  assert.strictEqual(list[0].x, 24);
+  assert.strictEqual(list[2].x, 24);
+  assert.strictEqual(list[1].x, 1920 - 24 - 400);
+  assert.strictEqual(list[3].x, 1920 - 24 - 400);
+  assert.strictEqual(list[0].y, 64);
+  assert.strictEqual(list[2].y, 64 + 200 + GEOM.gap);
+  const leftEdge = Math.max(list[0].x + list[0].w, list[2].x + list[2].w);
+  const rightEdge = Math.min(list[1].x, list[3].x);
+  assert.ok(rightEdge - leftEdge >= 400, '中间应留出明显空档');
+});
+
+test('stack（保留尺寸）：居中堆叠，不再强拉宽度', () => {
+  const list = [fileBox('a', { x: 0, y: 0, w: 400, h: 300 }), fileBox('b', { x: 0, y: 0, w: 600, h: 200 })];
+  api.boxes = list;
+  api.applyLayoutPresetKeepSize('stack', list, GEOM);
+  assert.strictEqual(list[0].w, 400);
+  assert.strictEqual(list[1].w, 600);
+  assert.strictEqual(list[0].x, Math.round(24 + (GEOM.availW - 400) / 2));
+  assert.strictEqual(list[1].y, 64 + 300 + GEOM.gap);
+});
+
+test('cascade（保留尺寸）：只挪位置，尺寸与收起状态不变', () => {
+  const list = [
+    fileBox('a', { x: 0, y: 0, w: 340, h: 300 }),
+    fileBox('b', { x: 0, y: 0, w: 340, h: 300, collapsed: true })
+  ];
+  api.boxes = list;
+  api.applyLayoutPresetKeepSize('cascade', list, GEOM);
+  assert.strictEqual(list[0].w, 340);
+  assert.strictEqual(list[1].w, 340);
+  assert.strictEqual(list[1].collapsed, true, '收起的盒子不应被强行展开');
+  assert.strictEqual(list[0].x, 24);
+  assert.strictEqual(list[0].y, 64);
+});
+
+test('deoverlapKeepSize：只挪位置，绝不缩小盒子', () => {
+  const first = fileBox('first', { x: 100, y: 100, w: 340, h: 300 });
+  const second = fileBox('second', { x: 120, y: 120, w: 340, h: 300 });
+  api.boxes = [first, second];
+  api.boxCollisionEnabled = true;
+  api.deoverlapKeepSize([first, second]);
+  assert.strictEqual(second.w, 340, '尺寸必须保持');
+  assert.strictEqual(second.h, 300);
+  assert.strictEqual(api.rectsOverlap(api.getBoxBounds(first), api.getBoxBounds(second)), false);
 });
 
 // ================= 运行 =================

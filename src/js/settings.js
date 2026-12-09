@@ -206,6 +206,15 @@ document.getElementById('btn-layout-undo').addEventListener('click', () => {
   emitSetting('layoutUndo', true);
 });
 
+// ===== 窗口：排列时保持盒子尺寸（默认开，只挪位置不改宽高） =====
+const swKeepSize = document.getElementById('sw-keep-size');
+swKeepSize.checked = localStorage.getItem('deskaura_layout_keep_size') !== '0';
+swKeepSize.addEventListener('change', () => {
+  localStorage.setItem('deskaura_layout_keep_size', swKeepSize.checked ? '1' : '0');
+  emitSetting('layoutKeepSize', swKeepSize.checked);
+  showToast(swKeepSize.checked ? '排列将保留盒子原有尺寸' : '排列将按预设统一盒子尺寸');
+});
+
 // ===== 快捷键：自定义 =====
 const hotkeyStatus = document.getElementById('hotkey-status');
 const hotkeyBtns = document.querySelectorAll('.hk-btn');

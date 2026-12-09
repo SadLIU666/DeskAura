@@ -405,21 +405,30 @@
           <div class="c-ico">📐</div>
           <div class="c-main">
             <div class="c-title">一键整齐排列</div>
-            <div class="c-sub">将桌面上所有分类盒子按网格重新排列</div>
+            <div class="c-sub">将桌面上所有分类盒子重新排好（默认保留每个盒子原有尺寸）</div>
           </div>
           <button class="btn" id="btn-arrange">排列</button>
         </div>
-        <div class="card" data-search="布局预设 网格 阶梯 单列 堆叠 排列">
+        <div class="card" data-search="布局预设 网格 阶梯 单列 两侧 留空 堆叠 排列">
           <div class="c-ico">🗂️</div>
           <div class="c-main">
             <div class="c-title">布局预设</div>
-            <div class="c-sub">三种常用排法一键套用：等宽网格 / 阶梯错位 / 单列堆叠。贴边收起的盒子保持原位</div>
+            <div class="c-sub">四种常用排法一键套用：网格 / 阶梯错位 / 单列堆叠 / 两侧留空。贴边收起的盒子保持原位</div>
           </div>
           <div class="widget-btns">
             <button class="btn" data-preset="grid">网格</button>
             <button class="btn" data-preset="cascade">阶梯</button>
             <button class="btn" data-preset="stack">单列</button>
+            <button class="btn" data-preset="sides">两侧</button>
           </div>
+        </div>
+        <div class="card" data-search="保持尺寸 盒子大小 排列 不改大小 尺寸">
+          <div class="c-ico">📏</div>
+          <div class="c-main">
+            <div class="c-title">排列时保持盒子尺寸</div>
+            <div class="c-sub">开启后「排列」与布局预设只挪动位置，不改变盒子原有宽高；关闭则按预设统一尺寸</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="sw-keep-size" /><span class="track"><span class="thumb"></span></span></label>
         </div>
         <div class="card" data-search="撤销 布局 恢复 分辨率 迁移 回退 undo">
           <div class="c-ico">↩️</div>

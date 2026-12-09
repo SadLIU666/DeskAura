@@ -78,19 +78,38 @@
     const startX = 36, startY = 64, gap = Math.max(20, BOX_MARGIN + 6), colW = 340;
     let curX = startX, curY = startY;
     const hdrH = document.body.classList.contains('ui-compact') ? 36 : (document.body.classList.contains('ui-cozy') ? 46 : 42);
-    boxes.forEach(b => {
-      if (b.locked) return;
-      const h = b.collapsed ? hdrH : (b.h || 300);
-      if (curY + h > window.innerHeight - 24) { curY = startY; curX += colW + gap; }
-      b.x = curX; b.y = curY; b.w = colW;
-      curY += h + gap;
-      const node = document.querySelector(`.fence-box[data-id="${b.id}"]`);
-      if (node) {
-        node.style.transform = `translate3d(${b.x}px, ${b.y}px, 0)`;
-        node.style.width = b.w + 'px';
-        if (typeof node.__applyColumns === 'function') node.__applyColumns();
-      }
-    });
+    if (layoutKeepSize) {
+      // 只挪位置、不改尺寸：按每个盒子当前宽高从左到右排，超出屏幕宽度就换行
+      let rowH = 0;
+      boxes.forEach(b => {
+        if (b.locked) return;
+        const r = getBoxBounds(b);
+        if (curX > startX && curX + r.w > window.innerWidth - 24) { curX = startX; curY += rowH + gap; rowH = 0; }
+        b.x = Math.round(curX);
+        b.y = Math.round(curY);
+        curX += r.w + gap;
+        rowH = Math.max(rowH, r.h);
+        const node = document.querySelector(`.fence-box[data-id="${b.id}"]`);
+        if (node) {
+          node.style.transform = `translate3d(${b.x}px, ${b.y}px, 0)`;
+          if (typeof node.__applyColumns === 'function') node.__applyColumns();
+        }
+      });
+    } else {
+      boxes.forEach(b => {
+        if (b.locked) return;
+        const h = b.collapsed ? hdrH : (b.h || 300);
+        if (curY + h > window.innerHeight - 24) { curY = startY; curX += colW + gap; }
+        b.x = curX; b.y = curY; b.w = colW;
+        curY += h + gap;
+        const node = document.querySelector(`.fence-box[data-id="${b.id}"]`);
+        if (node) {
+          node.style.transform = `translate3d(${b.x}px, ${b.y}px, 0)`;
+          node.style.width = b.w + 'px';
+          if (typeof node.__applyColumns === 'function') node.__applyColumns();
+        }
+      });
+    }
     saveState();
     invalidateBoxRects();
     if (undocked > 0) {

@@ -277,13 +277,16 @@
       else if (key === 'uiDensity') { applyLiquidOptions({ uiDensity: value || 'normal' }); }
       else if (key === 'fxLevel') { applyLiquidOptions({ fxLevel: value || 'high' }); }
       else if (key === 'layoutPreset') {
-        const names = { grid: '等宽网格', cascade: '阶梯错位', stack: '单列堆叠' };
+        const names = { grid: '网格', cascade: '阶梯错位', stack: '单列堆叠', sides: '两侧留空' };
         if (applyLayoutPreset(value)) {
           showToast(`已套用「${names[value] || value}」布局`, { label: '撤销', run: () => { if (restoreLayoutUndo()) showToast('已恢复之前的布局'); } });
         }
       }
       else if (key === 'layoutUndo') {
         if (!restoreLayoutUndo()) showToast('没有可撤销的布局调整');
+      }
+      else if (key === 'layoutKeepSize') {
+        setLayoutKeepSize(!!value);
       }
       else if (key === 'refreshWallpaperTint') { refreshWallpaperTint(true); }
       else if (key === 'autoCollapsePill') { autoCollapsePill = !!value; saveState(); applyPillAutoCollapseState(); }
