@@ -67,6 +67,9 @@ jobs:
   # 依赖漏洞审计：只拦真实漏洞（unmaintained / yanked 这类告警不拦，避免误伤发版）
   dependency-audit:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src-tauri
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -74,5 +77,6 @@ jobs:
       - name: Install cargo-audit
         uses: taiki-e/install-action@cargo-audit
 
+      # cargo audit 没有 --manifest-path，直接在 src-tauri 下跑（读的是这里的 Cargo.lock）
       - name: Audit Rust dependencies
-        run: cargo audit --manifest-path src-tauri/Cargo.toml
+        run: cargo audit
