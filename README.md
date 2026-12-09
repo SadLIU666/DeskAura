@@ -4,9 +4,19 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.21_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.21/DeskAura_0.7.21_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.21_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.21/DeskAura_0.7.21_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.22_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.22/DeskAura_0.7.22_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.22_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.22/DeskAura_0.7.22_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.22 更新内容（排列不再改尺寸 + 两侧留空排法 + 菜单键盘可操作）
+
+- **排列与布局预设默认保留盒子尺寸**：只挪动位置，不再把盒子改成统一宽高，也不再强行展开收起的盒子；屏幕放不下时如实提示重叠，而不是偷偷缩小。设置页新增「排列时保持盒子尺寸」开关（默认开启），关闭后回到旧的统一尺寸行为
+- **新增「两侧」布局预设**：左右两列贴边、中间留空，按当前顺序交替分配到两侧，单侧放不下时在同侧向内再开一列
+- **更多命令离开主线程**：新建 / 移动 / 改名 / 删除 / 导出配置 / 存便签 / 状态读写 / 写剪贴板 / 卸载检测等 15 个命令改到线程池执行
+- **菜单支持键盘操作**：方向键 / Home / End 移动、Enter 或空格执行、Esc 关闭，并补上菜单语义
+- **高对比度适配**：系统开启高对比度时加粗描边、提高衬底与文字不透明度
+- **渲染自检收口**：不再在生产环境改写窗口标题，轮询最多 30 秒
+- **发版自动化**：发版后自动下载安装包计算 SHA256 并回填 winget 清单
 
 ## v0.7.21 更新内容（主线程不再卡顿 + CSP 收紧 + 键盘可达 + 设置页多语言）
 
