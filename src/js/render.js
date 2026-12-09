@@ -735,6 +735,10 @@
       if (el.__headerKind !== wtype) {
         el.__headerKind = wtype;
         el.__cards = null;
+        // 盒子类型变了（导入配置 / 恢复默认布局）：旧内容必须整体清掉，
+        // 否则文件盒子会残留组件 DOM，组件格子也会带着 widget-body 的 flex 布局
+        el.__body.innerHTML = '';
+        el.__body.classList.remove('widget-body');
         if (isFileBox) buildFileHeader(el, box, displayTitle);
         else buildWidgetHeader(el, box);
       } else if (!isFileBox) {
