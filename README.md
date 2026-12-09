@@ -4,9 +4,20 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.18_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.18/DeskAura_0.7.18_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.18_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.18/DeskAura_0.7.18_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.19_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.19/DeskAura_0.7.19_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.19_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.19/DeskAura_0.7.19_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.19 更新内容（诊断日志 + 工程校验 + 交互健壮性）
+
+- **新增诊断日志**：穿透状态切换、鼠标钩子安装/心跳、右键菜单开关、Peek 与弹窗进出、回收站与彻底删除结果都会记进日志（内存保留最近 2000 行，同时滚动落盘到 `%APPDATA%\DeskAura\deskaura.log`，上限 2MB）。设置页「数据与备份 → 导出诊断日志」可一键导出到桌面，反馈问题时附上即可
+- **穿透判定改为全表回归测试**：弹窗 / Peek / 右键菜单三种状态 × 光标在命中区内外共 16 种组合逐一断言，另覆盖「命中矩形为空」和「缓存锁被占用」两种边界，防止这类「看得见点不动」的问题再次退化
+- **版本号一致性校验**：新增 `tests/version-check.js` 并接入 CI，tauri.conf.json、Cargo.toml、Cargo.lock、README 下载链接、winget 清单五处版本号必须一致，漏改一处直接报错
+- **CI 补格式检查**：`cargo fmt --all -- --check` 纳入 CI，仓库已统一格式化
+- **设置页脚本纳入检查**：原先内联在 `settings.html` 里的 669 行脚本抽离为 `src/js/settings.js`，lint 改为按页面分组校验（两个页面各自独立作用域），语法、重复声明与模块契约现在都覆盖到
+- **界面异常可见化**：以前前端报错只写进窗口标题，用户完全无感；现在会弹出一条提示（5 秒内只提示一次，避免刷屏）
+- **弹窗键盘可达性**：Tab 焦点圈定在当前弹窗内，关闭后焦点还原到打开前的元素
+- **待办提醒不再空转**：从 6 秒轮询改为按最近一条到期时间挂单次定时器，待办有改动时自动重排
 
 ## v0.7.18 更新内容（修复：顶部呼出 / 右键菜单「看得见点不动」）
 
