@@ -823,3 +823,43 @@ body.privacy-mode .note-area:focus {
   animation: ctxPop 0.18s var(--spring);
 }
 
+/* ================= 图标悬浮提示（替代原生 title） =================
+   原生 tooltip 会整块盖住相邻图标，这里自己画一条：跟随卡片、优先放在上方、
+   pointer-events:none 保证它永远不会挡住下面的图标与点击。 */
+#icon-tip {
+  position: fixed; left: 0; top: 0; z-index: 4000; display: none;
+  max-width: 320px; padding: 6px 9px; border-radius: 9px;
+  background: linear-gradient(180deg, rgba(30, 32, 44, 0.97), rgba(18, 20, 28, 0.98));
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  font-size: 11px; line-height: 1.5; color: var(--text-main);
+  pointer-events: none; user-select: none;
+}
+#icon-tip .icon-tip-name { font-weight: 600; word-break: break-all; }
+#icon-tip .icon-tip-path { color: var(--text-sub); word-break: break-all; margin-top: 2px; }
+
+/* ================= 原生缩放期间临时关掉毛玻璃 =================
+   CSS resize 会连续触发重排，backdrop-filter 每帧都要重新采样整块背景，
+   拉大盒子时明显掉帧；松手（.resizing 被摘掉）立刻恢复。 */
+.fence-box.resizing {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* ================= 特效等级 =================
+   高：主题自带的 blur / saturate 全量（默认）；
+   中：模糊半径减半，保留液态玻璃质感；
+   低：彻底关掉 backdrop-filter 与流光动画，核显 / 4K 屏也能满帧。 */
+body.fx-mid { --glass-blur: 12px; --glass-sat: 140%; }
+body.fx-low { --glass-blur: 0px; --glass-sat: 100%; }
+body.fx-low .fence-box,
+body.fx-low #ctx-menu,
+body.fx-low #control-pill,
+body.fx-low #search-bar,
+body.fx-low #palette-panel,
+body.fx-low .diy-modal > .modal-footer {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+body.fx-low .fence-box::before { animation: none !important; }
+

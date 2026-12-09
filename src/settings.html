@@ -347,6 +347,19 @@
             <option value="cozy">宽松（呼吸感）</option>
           </select>
         </div>
+
+        <div class="card" data-search="特效 性能 模糊 毛玻璃 掉帧 核显 4k fx">
+          <div class="c-ico">🚀</div>
+          <div class="c-main">
+            <div class="c-title">特效等级</div>
+            <div class="c-sub">毛玻璃模糊很吃显卡；4K 屏 / 核显 / 多屏卡顿时调低，界面立刻跟手</div>
+          </div>
+          <select id="sel-fx-level">
+            <option value="high">高（完整毛玻璃）</option>
+            <option value="mid">中（模糊减半）</option>
+            <option value="low">低（关闭模糊与流光）</option>
+          </select>
+        </div>
       </div>
 
       <!-- 窗口与交互 -->
@@ -374,6 +387,26 @@
             <div class="c-sub">将桌面上所有分类盒子按网格重新排列</div>
           </div>
           <button class="btn" id="btn-arrange">排列</button>
+        </div>
+        <div class="card" data-search="布局预设 网格 阶梯 单列 堆叠 排列">
+          <div class="c-ico">🗂️</div>
+          <div class="c-main">
+            <div class="c-title">布局预设</div>
+            <div class="c-sub">三种常用排法一键套用：等宽网格 / 阶梯错位 / 单列堆叠。贴边收起的盒子保持原位</div>
+          </div>
+          <div class="widget-btns">
+            <button class="btn" data-preset="grid">网格</button>
+            <button class="btn" data-preset="cascade">阶梯</button>
+            <button class="btn" data-preset="stack">单列</button>
+          </div>
+        </div>
+        <div class="card" data-search="撤销 布局 恢复 分辨率 迁移 回退 undo">
+          <div class="c-ico">↩️</div>
+          <div class="c-main">
+            <div class="c-title">撤销上次布局调整</div>
+            <div class="c-sub">分辨率变化时的自动迁移、布局预设都会先存快照，这里可以一键退回调整前</div>
+          </div>
+          <button class="btn" id="btn-layout-undo">撤销</button>
         </div>
         <div class="card" data-search="隐藏 原桌面图标 桌面图标 显示">
           <div class="c-ico">🖥️</div>

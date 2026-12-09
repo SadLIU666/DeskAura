@@ -13,6 +13,9 @@ pub struct DesktopItem {
     pub is_dir: bool,
     pub modified: u64,
     pub icon_data: Option<String>,
+    /// 前端已经持有该路径同一修改时间的图标：此时 icon_data 为空，前端用本地缓存补齐，
+    /// 避免桌面上任何一个文件变动就把全部 base64 图标重发一遍（几 MB 的 IPC）
+    pub icon_unchanged: bool,
 }
 
 #[derive(Deserialize, Clone, Debug)]

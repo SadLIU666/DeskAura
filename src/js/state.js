@@ -114,6 +114,8 @@
 
   // ===== 布局视口基准：分辨率 / 缩放比变化时按比例迁移盒子，防止整批跑出屏幕 =====
   let layoutViewport = { w: window.innerWidth, h: window.innerHeight };
+  // 布局撤销快照的存储键：必须声明在启动迁移之前，否则启动时存快照会踩到 TDZ
+  const LAYOUT_UNDO_KEY = 'deskaura_layout_undo';
 
   function clampBoxToViewport(b, vw, vh) {
     const minVisibleX = 120;
@@ -143,7 +145,11 @@
     const cur = { w: window.innerWidth, h: window.innerHeight };
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem('deskaura_layout_viewport') || 'null'); } catch (_) {}
-    if (saved && saved.w > 0 && saved.h > 0) rescaleBoxes(saved, cur);
+    if (saved && saved.w > 0 && saved.h > 0) {
+      // 迁移前先存快照：比例迁移在多屏 / 缩放比变化时不一定符合预期，要能一键退回
+      if (Math.abs(saved.w - cur.w) >= 2 || Math.abs(saved.h - cur.h) >= 2) saveLayoutUndoSnapshot('viewport');
+      rescaleBoxes(saved, cur);
+    }
     boxes.forEach(b => clampBoxToViewport(b, cur.w, cur.h));
     layoutViewport = cur;
   })();
@@ -278,6 +284,52 @@
       });
       return restored;
     } catch (_) { return false; }
+  }
+
+  // ===== 布局撤销快照 =====
+  // 分辨率迁移 / 一键布局预设都会整批挪动盒子，以前没有任何回退手段：
+  // 迁移结果不理想只能手工一个个拖回去。这里在改动前存一份快照，改完可一键撤销。
+  function saveLayoutUndoSnapshot(reason) {
+    try {
+      const snap = {
+        at: Date.now(),
+        reason: reason || '',
+        boxes: boxes.map(b => ({
+          id: b.id, x: b.x, y: b.y, w: b.w, h: b.h,
+          collapsed: !!b.collapsed, edgeDock: b.edgeDock || '', preCollapse: b.preCollapse || null
+        }))
+      };
+      localStorage.setItem(LAYOUT_UNDO_KEY, JSON.stringify(snap));
+      return true;
+    } catch (_) { return false; }
+  }
+
+  function restoreLayoutUndo() {
+    let snap = null;
+    try { snap = JSON.parse(localStorage.getItem(LAYOUT_UNDO_KEY) || 'null'); } catch (_) {}
+    if (!snap || !Array.isArray(snap.boxes) || !snap.boxes.length) return false;
+    const byId = new Map(snap.boxes.map(s => [s.id, s]));
+    let changed = 0;
+    boxes.forEach(b => {
+      const s = byId.get(b.id);
+      if (!s) return;
+      if (b.x !== s.x || b.y !== s.y || b.w !== s.w || b.h !== s.h
+          || !!b.collapsed !== !!s.collapsed || (b.edgeDock || '') !== (s.edgeDock || '')) changed++;
+      b.x = s.x;
+      b.y = s.y;
+      if (s.w) b.w = s.w;
+      if (s.h) b.h = s.h;
+      b.collapsed = !!s.collapsed;
+      b.edgeDock = s.edgeDock || '';
+      b.preCollapse = s.preCollapse || null;
+    });
+    if (!changed) return false;
+    try { localStorage.removeItem(LAYOUT_UNDO_KEY); } catch (_) {}
+    saveState();
+    renderDesktop(document.getElementById('search-input').value);
+    if (typeof invalidateBoxRects === 'function') invalidateBoxRects();
+    syncHitRects();
+    return true;
   }
 
   let atomicSaveTimer = null;

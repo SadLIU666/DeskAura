@@ -186,6 +186,26 @@ selUiDensity.addEventListener('change', () => {
   showToast('全局界面密度已更新');
 });
 
+// ===== 外观：特效等级（毛玻璃开销） =====
+const selFxLevel = document.getElementById('sel-fx-level');
+selFxLevel.value = localStorage.getItem('deskaura_fx_level') || 'high';
+selFxLevel.addEventListener('change', () => {
+  localStorage.setItem('deskaura_fx_level', selFxLevel.value);
+  emitSetting('fxLevel', selFxLevel.value);
+  showToast(selFxLevel.value === 'low' ? '已关闭毛玻璃与流光动画' : (selFxLevel.value === 'mid' ? '毛玻璃模糊已减半' : '已恢复完整特效'));
+});
+
+// ===== 窗口：布局预设与撤销 =====
+document.querySelectorAll('[data-preset]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    emitSetting('layoutPreset', btn.dataset.preset);
+    showToast('已套用布局预设，可在桌面提示或这里撤销');
+  });
+});
+document.getElementById('btn-layout-undo').addEventListener('click', () => {
+  emitSetting('layoutUndo', true);
+});
+
 // ===== 快捷键：自定义 =====
 const hotkeyStatus = document.getElementById('hotkey-status');
 const hotkeyBtns = document.querySelectorAll('.hk-btn');
@@ -678,6 +698,7 @@ if (listen) {
     if (key === 'autoCollapsePill') { swAutoPill.checked = !!value; localStorage.setItem('deskaura_auto_pill', value ? '1' : '0'); }
     if (key === 'hideNativeDeskIcons') { swDeskIcons.checked = !!value; localStorage.setItem('deskaura_hide_desk_icons', value ? '1' : '0'); }
     if (key === 'privacyMode') { swPrivacy.checked = !!value; localStorage.setItem('deskaura_privacy_mode', value ? '1' : '0'); }
+    if (key === 'fxLevel') { selFxLevel.value = value || 'high'; localStorage.setItem('deskaura_fx_level', selFxLevel.value); }
   });
 }
 

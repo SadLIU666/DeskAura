@@ -6,10 +6,10 @@
 
   async function init() {
     if (invoke) {
-      const res = await invoke('get_desktop_items', { knownSignature: lastDesktopSignature });
+      const res = await invoke('get_desktop_items', { knownSignature: lastDesktopSignature, knownIcons: knownIconMap() });
       if (res && typeof res === 'object' && !Array.isArray(res) && 'items' in res) {
         if (!res.unchanged) {
-          desktopItems = res.items;
+          desktopItems = mergeDesktopItems(res.items);
           lastDesktopSignature = res.signature;
         }
         // 未变化时复用内存中的桌面条目，跳过图标数据 IPC 传输
@@ -31,6 +31,47 @@
 
   // 桌面扫描签名缓存（增量：签名未变则不重复传输图标数据）
   let lastDesktopSignature = null;
+
+  // 图标增量：后端只回传变动项的 base64，未变项带 icon_unchanged 标记，
+  // 这里用本地缓存补齐 —— 桌面动一个文件不再重发几 MB 的图标数据
+  const desktopIconCache = new Map();
+
+  function knownIconMap() {
+    const out = {};
+    desktopItems.forEach(it => {
+      if (it && it.path && it.icon_data) out[it.path] = it.modified || 0;
+    });
+    return out;
+  }
+
+  function mergeDesktopItems(incoming) {
+    const prevByPath = new Map(desktopItems.map(i => [i.path, i]));
+    const merged = incoming.map(item => {
+      const modified = item.modified || 0;
+      if (item.icon_data) {
+        desktopIconCache.set(item.path, { modified, data: item.icon_data });
+        return item;
+      }
+      if (!item.icon_unchanged) return item;
+      const hit = desktopIconCache.get(item.path);
+      if (hit && hit.data && hit.modified === modified) return { ...item, icon_data: hit.data };
+      const prev = prevByPath.get(item.path);
+      if (prev && prev.icon_data && (prev.modified || 0) === modified) {
+        desktopIconCache.set(item.path, { modified, data: prev.icon_data });
+        return { ...item, icon_data: prev.icon_data };
+      }
+      return item;
+    });
+    const alive = new Set(merged.map(i => i.path));
+    Array.from(desktopIconCache.keys()).forEach(k => { if (!alive.has(k)) desktopIconCache.delete(k); });
+    return merged;
+  }
+
+  // 「清理图标缓存并刷新」必须连前端缓存一起清，否则后端以为图标没变不再重发
+  function resetDesktopScanCache() {
+    lastDesktopSignature = null;
+    desktopIconCache.clear();
+  }
 
   // ===== 拖拽入盒：从资源管理器 / 浏览器把文件拖到盒子 =====
   let dragHoverBoxId = null;
@@ -234,6 +275,16 @@
         if (boxCollisionEnabled && deoverlapAllBoxes()) { saveState(); renderDesktop(searchInput.value); }
       }
       else if (key === 'uiDensity') { applyLiquidOptions({ uiDensity: value || 'normal' }); }
+      else if (key === 'fxLevel') { applyLiquidOptions({ fxLevel: value || 'high' }); }
+      else if (key === 'layoutPreset') {
+        const names = { grid: '等宽网格', cascade: '阶梯错位', stack: '单列堆叠' };
+        if (applyLayoutPreset(value)) {
+          showToast(`已套用「${names[value] || value}」布局`, { label: '撤销', run: () => { if (restoreLayoutUndo()) showToast('已恢复之前的布局'); } });
+        }
+      }
+      else if (key === 'layoutUndo') {
+        if (!restoreLayoutUndo()) showToast('没有可撤销的布局调整');
+      }
       else if (key === 'refreshWallpaperTint') { refreshWallpaperTint(true); }
       else if (key === 'autoCollapsePill') { autoCollapsePill = !!value; saveState(); applyPillAutoCollapseState(); }
       else if (key === 'hideNativeDeskIcons') {
@@ -305,6 +356,8 @@
     breathingChrome: localStorage.getItem('deskaura_breathing_chrome') !== '0',
     privacyMode: localStorage.getItem('deskaura_privacy_mode') === '1',
     uiDensity: localStorage.getItem('deskaura_ui_density') || 'normal',
+    // 特效等级：high 全量毛玻璃 / mid 模糊减半 / low 关掉 backdrop-filter 与流光动画
+    fxLevel: localStorage.getItem('deskaura_fx_level') || 'high',
   };
 
   function updatePrivacyButtonUI() {
@@ -319,11 +372,14 @@
     localStorage.setItem('deskaura_breathing_chrome', liquidOpts.breathingChrome ? '1' : '0');
     localStorage.setItem('deskaura_privacy_mode', liquidOpts.privacyMode ? '1' : '0');
     localStorage.setItem('deskaura_ui_density', liquidOpts.uiDensity);
+    localStorage.setItem('deskaura_fx_level', liquidOpts.fxLevel);
 
     document.body.classList.toggle('tint-off', !liquidOpts.wallpaperTint);
     document.body.classList.toggle('liquid-flow', !!liquidOpts.liquidFlow);
     document.body.classList.toggle('breathing-chrome', !!liquidOpts.breathingChrome);
     document.body.classList.toggle('privacy-mode', !!liquidOpts.privacyMode);
+    document.body.classList.toggle('fx-mid', liquidOpts.fxLevel === 'mid');
+    document.body.classList.toggle('fx-low', liquidOpts.fxLevel === 'low');
     document.body.classList.remove('ui-compact', 'ui-cozy');
     if (liquidOpts.uiDensity === 'compact') document.body.classList.add('ui-compact');
     else if (liquidOpts.uiDensity === 'cozy') document.body.classList.add('ui-cozy');

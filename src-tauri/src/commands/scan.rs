@@ -149,6 +149,7 @@ fn scan_directories(dirs_to_scan: Vec<PathBuf>, state: &State<AppState>) -> Vec<
             is_dir: e.is_dir,
             modified: e.modified,
             icon_data,
+            icon_unchanged: false,
         })
         .collect()
 }
@@ -168,6 +169,7 @@ fn scan_signature(items: &[DesktopItem]) -> String {
 #[tauri::command]
 pub fn get_desktop_items(
     known_signature: Option<String>,
+    known_icons: Option<std::collections::HashMap<String, u64>>,
     state: State<AppState>,
 ) -> crate::models::ScanResult {
     let mut items = scan_directories(desktop_scan_paths(), &state);
@@ -180,6 +182,16 @@ pub fn get_desktop_items(
             signature: sig,
             unchanged: true,
         };
+    }
+    // 图标增量：前端已经持有（路径 + 修改时间）都没变的图标时，只发标记不发 base64。
+    // 桌面动一个文件就重发全部图标是几 MB 的 IPC，也是每次 fs-changed 卡一下的元凶。
+    if let Some(known) = known_icons.as_ref() {
+        for it in items.iter_mut() {
+            if it.icon_data.is_some() && known.get(&it.path).copied() == Some(it.modified) {
+                it.icon_data = None;
+                it.icon_unchanged = true;
+            }
+        }
     }
     crate::models::ScanResult {
         items,

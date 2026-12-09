@@ -7,7 +7,7 @@ use tauri::{PhysicalPosition, PhysicalSize, WebviewWindow};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{BOOL, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTOPRIMARY,
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
 };
 use windows::Win32::System::Threading::{
     OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE,
@@ -296,6 +296,53 @@ pub fn ensure_desktop_layer_zorder(hwnd: HWND, is_peeking: bool) {
     }
 }
 
+/// 枚举所有显示器的工作区（去掉各自任务栏后的可用区域）
+unsafe extern "system" fn collect_work_area_proc(
+    hmonitor: HMONITOR,
+    _hdc: HDC,
+    _lprc: *mut RECT,
+    lparam: LPARAM,
+) -> BOOL {
+    let out = lparam.0 as *mut Vec<RECT>;
+    if out.is_null() {
+        return BOOL(1);
+    }
+    let mut mi = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    if GetMonitorInfoW(hmonitor, &mut mi).as_bool() {
+        (*out).push(mi.rcWork);
+    }
+    BOOL(1)
+}
+
+/// 所有显示器工作区的并集。
+///
+/// 多屏时不能只取「窗口所在那一台」的工作区：窗口铺满整块虚拟屏幕，
+/// 副屏可能更高、任务栏也可能停在另一台屏上，只按单屏夹取会把副屏底部裁掉。
+/// 取并集后只有「每台屏都让出这一条」时才真的收窄窗口。
+fn union_work_area() -> Option<RECT> {
+    let mut rects: Vec<RECT> = Vec::new();
+    unsafe {
+        let _ = EnumDisplayMonitors(
+            HDC::default(),
+            None,
+            Some(collect_work_area_proc),
+            LPARAM(&mut rects as *mut Vec<RECT> as isize),
+        );
+    }
+    let mut iter = rects.into_iter();
+    let mut union = iter.next()?;
+    for r in iter {
+        union.left = union.left.min(r.left);
+        union.top = union.top.min(r.top);
+        union.right = union.right.max(r.right);
+        union.bottom = union.bottom.max(r.bottom);
+    }
+    Some(union)
+}
+
 pub fn apply_virtual_screen_bounds(window: &WebviewWindow) {
     unsafe {
         let vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
@@ -304,7 +351,7 @@ pub fn apply_virtual_screen_bounds(window: &WebviewWindow) {
         let vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
 
         let mut work = RECT::default();
-        let has_work = SystemParametersInfoW(
+        let mut has_work = SystemParametersInfoW(
             SPI_GETWORKAREA,
             0,
             Some(&mut work as *mut _ as *mut _),
@@ -312,15 +359,9 @@ pub fn apply_virtual_screen_bounds(window: &WebviewWindow) {
         )
         .is_ok();
 
-        if let Ok(raw) = window.hwnd() {
-            let mon = MonitorFromWindow(HWND(raw.0), MONITOR_DEFAULTTOPRIMARY);
-            let mut mi = MONITORINFO {
-                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-                ..Default::default()
-            };
-            if GetMonitorInfoW(mon, &mut mi).as_bool() {
-                work = mi.rcWork;
-            }
+        if let Some(union) = union_work_area() {
+            work = union;
+            has_work = true;
         }
 
         if vw > 0 && vh > 0 {

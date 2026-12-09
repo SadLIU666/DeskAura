@@ -380,6 +380,75 @@
     return false;
   }
 
+  // ===== 一键布局预设 =====
+  // 只有「一键整齐排列」一种排法，盒子多了或屏幕换了就得手工再调。
+  // 这里给三种常用排法，并且改动前先存撤销快照（见 saveLayoutUndoSnapshot）。
+  //   grid    等宽网格：列数按屏幕宽高比取，尽量让每个格子接近正方形
+  //   cascade 阶梯错位：每个盒子比上一个右移 + 下移一段，层次分明
+  //   stack   单列堆叠：宽度拉到上限居中，竖向依次排开
+  function applyLayoutPreset(kind) {
+    const active = boxes.filter(b => !b.edgeDock);
+    if (!active.length) {
+      showToast('桌面上没有可排列的盒子（贴边收起的盒子会保持原位）');
+      return false;
+    }
+    saveLayoutUndoSnapshot('preset:' + kind);
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const left = 24;
+    const top = 64;
+    const gap = BOX_MARGIN + 4;
+    const availW = Math.max(320, vw - left * 2);
+    const availH = Math.max(240, vh - top - 40);
+
+    if (kind === 'cascade') {
+      const stepX = Math.max(24, Math.round(availW * 0.05));
+      const stepY = Math.max(20, Math.round(availH * 0.05));
+      active.forEach((b, i) => {
+        b.w = Math.min(b.w || 340, Math.max(240, availW - stepX * (active.length - 1)));
+        b.h = Math.min(b.h || 300, Math.max(160, availH - stepY * (active.length - 1)));
+        b.x = Math.round(left + stepX * i);
+        b.y = Math.round(top + stepY * i);
+        b.preCollapse = null;
+        b.collapsed = false;
+      });
+    } else if (kind === 'stack') {
+      let y = top;
+      active.forEach(b => {
+        b.w = Math.max(240, Math.min(availW, 720));
+        b.h = Math.min(b.h || 300, Math.max(160, availH));
+        b.x = Math.round(left + (availW - b.w) / 2);
+        b.y = Math.round(y);
+        b.preCollapse = null;
+        y += b.h + gap;
+        b.collapsed = false;
+      });
+    } else {
+      const n = active.length;
+      const cols = Math.max(1, Math.min(n, Math.ceil(Math.sqrt(n * (availW / Math.max(1, availH))))));
+      const rows = Math.ceil(n / cols);
+      const cellW = Math.max(200, Math.floor((availW - gap * (cols - 1)) / cols));
+      const cellH = Math.max(150, Math.floor((availH - gap * (rows - 1)) / rows));
+      active.forEach((b, i) => {
+        const c = i % cols;
+        const r = Math.floor(i / cols);
+        b.w = cellW;
+        b.h = cellH;
+        b.x = Math.round(left + c * (cellW + gap));
+        b.y = Math.round(top + r * (cellH + gap));
+        b.preCollapse = null;
+        b.collapsed = false;
+      });
+    }
+
+    // 预设只负责「摆成想要的形状」，残余重合交给防重叠引擎兜底
+    deoverlapAllBoxes();
+    saveState();
+    renderDesktop(document.getElementById('search-input').value);
+    if (typeof invalidateBoxRects === 'function') invalidateBoxRects();
+    syncHitRects();
+    return true;
+  }
+
   function syncClipboardBackendState() {
     if (!invoke) return;
     const needClip = boxes.some(b => b.widgetType === 'clipboard') || (boxes.some(b => b.widgetType === 'note') && !!noteData.autoClip);
@@ -403,9 +472,38 @@
       .replace(/'/g, '&#39;');
   }
 
+  // 命中区上报：同一事件循环内的多次调用合并成一次，内容没变就不重复发 IPC。
+  // 旧版一次拖拽会连着触发 rAF + 300/320/360ms 多个定时器，每次都把全部盒子量一遍
+  // （getBoundingClientRect 会强制同步布局）再推一次 IPC。
+  // 合并用 setTimeout(0) 而不是 rAF：无头环境 / 窗口被遮挡时 rAF 可能一直不触发，
+  // 命中区就会停在旧状态，鼠标穿透立刻错位。
+  let hitRectTimer = 0;
+  let hitRectDirty = false;
+  let lastHitRectsKey = '';
+  let lastHitRectsAt = 0;
+
   function syncHitRects() {
     if (!invoke || modalOpen) return;
-    if (isPeeking) { invoke('update_hit_rects', { rects: [] }); return; }
+    hitRectDirty = true;
+    if (hitRectTimer) return;
+    hitRectTimer = setTimeout(() => {
+      hitRectTimer = 0;
+      if (!hitRectDirty) return;
+      hitRectDirty = false;
+      flushHitRects();
+    }, 0);
+  }
+
+  function flushHitRects() {
+    if (!invoke || modalOpen) return;
+    const now = Date.now();
+    if (isPeeking) {
+      if (lastHitRectsKey === '[]' && now - lastHitRectsAt < 400) return;
+      lastHitRectsKey = '[]';
+      lastHitRectsAt = now;
+      invoke('update_hit_rects', { rects: [] });
+      return;
+    }
     const rects = [];
     const pad = 6;
     const pill = document.getElementById('control-pill');
@@ -444,23 +542,33 @@
         rects.push({ x: r.left - pad, y: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 });
       });
     }
+    const key = JSON.stringify(rects);
+    // 内容没变就不重复推；超过 400ms 仍会补推一次，防止后端状态被别处清空（顶层呼出）而前端不知道
+    if (key === lastHitRectsKey && now - lastHitRectsAt < 400) return;
+    lastHitRectsKey = key;
+    lastHitRectsAt = now;
     invoke('update_hit_rects', { rects });
   }
 
   // 贴边盒子：抓取条 + 悬停展开。
   // 统一在渲染末尾绑定，文件盒子和功能格子共用同一套，不会两边各写一份漏掉一边。
   function decorateDockedBoxes() {
-    document.querySelectorAll('.fence-box.docked-left, .fence-box.docked-right').forEach(el => {
+    document.querySelectorAll('.fence-box').forEach(el => {
       const box = boxes.find(b => b.id === el.dataset.id);
-      if (!box || !box.edgeDock) return;
-
-      if (!el.querySelector('.dock-grip')) {
-        const grip = document.createElement('div');
+      const side = box && box.edgeDock ? box.edgeDock : '';
+      let grip = el.querySelector('.dock-grip');
+      if (!side) {
+        // 取消贴边后抓取条必须跟着消失，否则会留下一条点不动的死边
+        if (grip) grip.remove();
+        return;
+      }
+      if (!grip) {
+        grip = document.createElement('div');
         grip.className = 'dock-grip';
-        // 右侧贴边收起时抓取条在盒子左缘，箭头朝左表示「点我滑出来」
-        grip.textContent = box.edgeDock === 'right' ? '‹' : '›';
         el.appendChild(grip);
       }
+      // 右侧贴边收起时抓取条在盒子左缘，箭头朝左表示「点我滑出来」
+      grip.textContent = side === 'right' ? '‹' : '›';
       // 同一个元素可能被重复装饰（例如拖动结束后恢复贴边类名），只绑一次
       if (el.dataset.dockWired === '1') return;
       el.dataset.dockWired = '1';

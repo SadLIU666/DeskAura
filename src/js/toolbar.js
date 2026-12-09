@@ -33,7 +33,9 @@
   function setPeekUI(active) {
     isPeeking = active;
     document.body.classList.toggle('peek-active', active);
-    if (!active) requestAnimationFrame(syncHitRects);
+    // 进入顶层呼出时后端会清空命中区，前端必须同步把快照换成空，
+    // 否则退出时内容相同会被去重，命中区永远停在空状态
+    syncHitRects();
   }
   document.getElementById('peek-backdrop').addEventListener('click', () => {
     if (isPeeking && invoke) { invoke('set_peek_mode', { peek: false }); setPeekUI(false); }
@@ -90,6 +92,7 @@
       }
     });
     saveState();
+    invalidateBoxRects();
     if (undocked > 0) {
       renderDesktop(document.getElementById('search-input').value);
       showToast(`已取消 ${undocked} 个盒子的贴边并重新排列`);
@@ -339,7 +342,7 @@
 
   document.getElementById('btn-search').addEventListener('click', toggleSearch);
   document.getElementById('btn-toggle').addEventListener('click', toggleVisibility);
-  document.getElementById('btn-refresh').addEventListener('click', async () => { if (invoke) await invoke('clear_icon_cache'); await init(); showToast('已清理缓存并刷新全部图标'); });
+  document.getElementById('btn-refresh').addEventListener('click', async () => { if (invoke) await invoke('clear_icon_cache'); resetDesktopScanCache(); await init(); showToast('已清理缓存并刷新全部图标'); });
   document.getElementById('btn-quit').addEventListener('click', () => invoke && invoke('quit_app'));
 
   // 注意：Alt+F / Alt+H 这类全局热键只在 Rust 侧注册一次，
@@ -383,13 +386,17 @@
     resizeTimer = setTimeout(() => {
       const now = { w: window.innerWidth, h: window.innerHeight };
       if (now.w === layoutViewport.w && now.h === layoutViewport.h) return;
+      // 迁移前先存快照：比例迁移不一定符合预期，提示里直接给「撤销」
+      saveLayoutUndoSnapshot('viewport');
       const restored = tryRestoreTopologySnapshot();
       const moved = restored || rescaleBoxes(layoutViewport, now);
       const separated = deoverlapAllBoxes();
       layoutViewport = now;
+      invalidateBoxRects();
       if (moved || separated) {
         saveState();
         renderDesktop(searchInput.value);
+        showToast('已按当前分辨率调整布局', { label: '撤销', run: () => { if (restoreLayoutUndo()) showToast('已恢复调整前的布局'); } });
       }
       syncHitRects();
     }, 260);
