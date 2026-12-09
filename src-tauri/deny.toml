@@ -1,0 +1,27 @@
+# cargo-deny 配置：只做「报告」，CI 里这一项是 continue-on-error，不拦发版。
+# 许可证白名单按桌面工具链常见项列出；出现未列出的许可证时在报告里能看到，再人工判断。
+
+[licenses]
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "MPL-2.0",
+  "Zlib",
+  "CC0-1.0",
+  "Unlicense",
+  "Unicode-3.0",
+  "Unicode-DFS-2016",
+]
+
+[bans]
+# 同一 crate 出现多个版本在 Tauri 生态里很常见，只告警不拦
+multiple-versions = "warn"
+wildcards = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

@@ -105,6 +105,8 @@
     '两侧': 'Sides',
     '排列时保持盒子尺寸': 'Keep box sizes when arranging',
     '开启后「排列」与布局预设只挪动位置，不改变盒子原有宽高；关闭则按预设统一尺寸': 'When on, arranging and presets only move boxes and never resize them; when off, presets unify sizes',
+    '网格吸附': 'Snap to grid',
+    '拖动或缩放盒子松手时，位置与尺寸对齐到 8px 网格，手摆也能整齐': 'Snaps position and size to an 8px grid when you release a box, so hand-placed boxes line up',
     '撤销上次布局调整': 'Undo last layout change',
     '分辨率变化时的自动迁移、布局预设都会先存快照，这里可以一键退回调整前': 'Auto migration on resolution change and layout presets save a snapshot first, so you can roll back here',
     '撤销': 'Undo',

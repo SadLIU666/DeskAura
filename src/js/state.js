@@ -270,7 +270,25 @@
     } catch (_) {}
   }
 
+  let topologySaveTimer = null;
+  // 拓扑快照要遍历全部盒子并序列化，挪出 saveState 的热路径：200ms 内多次调用合并成一次
+  function scheduleTopologySnapshot() {
+    clearTimeout(topologySaveTimer);
+    topologySaveTimer = setTimeout(() => {
+      topologySaveTimer = null;
+      saveTopologySnapshot();
+    }, 200);
+  }
+  function flushTopologySnapshot() {
+    if (!topologySaveTimer) return;
+    clearTimeout(topologySaveTimer);
+    topologySaveTimer = null;
+    saveTopologySnapshot();
+  }
+
   function tryRestoreTopologySnapshot() {
+    // 读之前先把挂起的写入落盘，否则可能读到上一版快照
+    flushTopologySnapshot();
     try {
       const all = JSON.parse(localStorage.getItem('deskaura_topology_layouts') || '{}');
       const snap = all[getTopologyKey()];
@@ -353,7 +371,7 @@
     }, 600);
   }
 
-  function saveState() {
+  function writeStateNow() {
     // 逐项容错：任何一项 localStorage 写入失败（如配额超限）都不能中断后面的保存和原子备份
     const safeSet = (key, val) => { try { localStorage.setItem(key, val); } catch (_) {} };
     safeSet('deskaura_boxes_v2', JSON.stringify(boxes));
@@ -362,9 +380,29 @@
     safeSet('deskaura_auto_pill', autoCollapsePill ? '1' : '0');
     safeSet('deskaura_glass_preset', glassPreset);
     safeSet('deskaura_layout_viewport', JSON.stringify(layoutViewport));
-    saveTopologySnapshot();
+    scheduleTopologySnapshot();
     scheduleAtomicSave();
   }
+
+  // 首次调用立刻落盘（不丢数据），200ms 内的后续调用合并成一次尾随写入：
+  // 拖拽结束、连续改设置这类操作不必每次都同步序列化 + 写盘。
+  let saveStateTimer = null;
+  let saveStateDirty = false;
+  function saveState() {
+    if (saveStateTimer) { saveStateDirty = true; return; }
+    writeStateNow();
+    saveStateTimer = setTimeout(() => {
+      saveStateTimer = null;
+      if (saveStateDirty) { saveStateDirty = false; writeStateNow(); }
+    }, 200);
+  }
+  // 页面卸载 / 窗口关闭前把挂起的写入补齐，避免最后 200ms 的改动丢失
+  window.addEventListener('pagehide', () => {
+    if (!saveStateDirty && !saveStateTimer) return;
+    saveStateDirty = false;
+    if (saveStateTimer) { clearTimeout(saveStateTimer); saveStateTimer = null; }
+    writeStateNow();
+  });
 
   function saveWidgetData() {
     // 剪贴板历史体量最大：配额超限时从未置顶记录的尾部逐段裁剪重试，实在不行才清空文本历史

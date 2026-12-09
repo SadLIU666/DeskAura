@@ -460,6 +460,7 @@ fn main() {
             commands::notify_todo,
             commands::quit_app,
             diag::export_diag_log,
+            diag::log_perf,
             hotkeys::get_hotkeys,
             hotkeys::set_hotkeys,
             hotkeys::reset_hotkeys

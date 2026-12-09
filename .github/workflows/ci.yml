@@ -80,3 +80,27 @@ jobs:
       # cargo audit 没有 --manifest-path，直接在 src-tauri 下跑（读的是这里的 Cargo.lock）
       - name: Audit Rust dependencies
         run: cargo audit
+
+  # 依赖体检：许可证 / 来源 / 重复依赖 / 是否有新版本。
+  # 只报告不拦截（continue-on-error），避免许可证白名单这类策略问题误伤发版。
+  dependency-report:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    defaults:
+      run:
+        working-directory: src-tauri
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@cargo-deny
+
+      - name: Install cargo-outdated
+        uses: taiki-e/install-action@cargo-outdated
+
+      - name: cargo deny（许可证 / 来源 / 重复依赖）
+        run: cargo deny check licenses bans sources
+
+      - name: cargo outdated（可直接升级的依赖）
+        run: cargo outdated --depth 1

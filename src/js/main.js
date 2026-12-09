@@ -4,17 +4,29 @@
 
   declareModule('main', ['state', 'layout', 'drag-select', 'weather', 'widgets', 'render', 'modals', 'box-rename', 'context-menu', 'toolbar', 'undo']);
 
+  let perfInitLogged = false;
   async function init() {
+    const t0 = performance.now();
+    let scanMs = 0, itemCount = 0, iconCount = 0, unchanged = false;
     if (invoke) {
+      const tScan = performance.now();
       const res = await invoke('get_desktop_items', { knownSignature: lastDesktopSignature, knownIcons: knownIconMap() });
+      scanMs = Math.round(performance.now() - tScan);
       if (res && typeof res === 'object' && !Array.isArray(res) && 'items' in res) {
         if (!res.unchanged) {
           desktopItems = mergeDesktopItems(res.items);
           lastDesktopSignature = res.signature;
         }
         // 未变化时复用内存中的桌面条目，跳过图标数据 IPC 传输
+        unchanged = !!res.unchanged;
+        if (Array.isArray(res.items)) {
+          itemCount = res.items.length;
+          iconCount = res.items.filter(i => i && i.icon_data).length;
+        }
       } else if (Array.isArray(res)) {
         desktopItems = res;
+        itemCount = res.length;
+        iconCount = res.filter(i => i && i.icon_data).length;
       }
       const portalDirs = [];
       for (const b of boxes) {
@@ -26,7 +38,18 @@
       }
       await invoke('watch_directories', { extraDirs: portalDirs });
     }
+    const tRender = performance.now();
     renderDesktop(searchInput.value);
+    const renderMs = Math.round(performance.now() - tRender);
+    // 性能埋点：冷启动第一条必记，之后只在明显变慢（>800ms）时记，避免刷爆诊断日志
+    const total = Math.round(performance.now() - t0);
+    if (invoke && (!perfInitLogged || total > 800)) {
+      perfInitLogged = true;
+      invoke('log_perf', {
+        msg: `init ${total}ms（扫描 ${scanMs}ms / 渲染 ${renderMs}ms）· 条目 ${itemCount} · 回传图标 ${iconCount}`
+          + ` · 签名未变=${unchanged} · 启动至今 ${Math.round(performance.now())}ms`
+      }).catch(() => {});
+    }
   }
 
   // 桌面扫描签名缓存（增量：签名未变则不重复传输图标数据）
@@ -287,6 +310,9 @@
       }
       else if (key === 'layoutKeepSize') {
         setLayoutKeepSize(!!value);
+      }
+      else if (key === 'gridSnap') {
+        setGridSnapEnabled(!!value);
       }
       else if (key === 'refreshWallpaperTint') { refreshWallpaperTint(true); }
       else if (key === 'autoCollapsePill') { autoCollapsePill = !!value; saveState(); applyPillAutoCollapseState(); }

@@ -93,6 +93,8 @@ function makeSandbox() {
       deoverlapKeepSize,
       packColumns,
       setLayoutKeepSize,
+      setGridSnapEnabled,
+      snapToGrid,
       get layoutKeepSize() { return layoutKeepSize; },
       get boxes() { return boxes; },
       set boxes(v) { boxes = v; },
@@ -358,6 +360,35 @@ test('deoverlapKeepSize：只挪位置，绝不缩小盒子', () => {
   assert.strictEqual(second.w, 340, '尺寸必须保持');
   assert.strictEqual(second.h, 300);
   assert.strictEqual(api.rectsOverlap(api.getBoxBounds(first), api.getBoxBounds(second)), false);
+});
+
+test('sides：按当前水平位置分边，原本在左的留左、在右的去右', () => {
+  const list = [
+    fileBox('l1', { x: 40, y: 300, w: 400, h: 200 }),
+    fileBox('r1', { x: 1500, y: 100, w: 400, h: 200 }),
+    fileBox('l2', { x: 60, y: 100, w: 400, h: 200 }),
+    fileBox('r2', { x: 1480, y: 400, w: 400, h: 200 })
+  ];
+  api.boxes = list;
+  api.applyLayoutPresetKeepSize('sides', list, GEOM);
+  // 左侧两个都贴左边，右侧两个都贴右边
+  assert.strictEqual(list[0].x, 24);
+  assert.strictEqual(list[2].x, 24);
+  assert.strictEqual(list[1].x, 1920 - 24 - 400);
+  assert.strictEqual(list[3].x, 1920 - 24 - 400);
+  // 各自按原有上下顺序堆叠：l2 原本更高，所以排在 l1 上面
+  assert.ok(list[2].y < list[0].y, '左侧应保持原有上下顺序');
+  assert.ok(list[1].y < list[3].y, '右侧应保持原有上下顺序');
+  assert.deepStrictEqual(list.map(b => [b.w, b.h]), [[400, 200], [400, 200], [400, 200], [400, 200]]);
+});
+
+test('网格吸附：默认关闭，开启后对齐到 8px', () => {
+  assert.strictEqual(api.snapToGrid(101), 101, '默认不吸附');
+  api.setGridSnapEnabled(true);
+  assert.strictEqual(api.snapToGrid(101), 104);
+  assert.strictEqual(api.snapToGrid(97), 96);
+  api.setGridSnapEnabled(false);
+  assert.strictEqual(api.snapToGrid(101), 101);
 });
 
 // ================= 运行 =================

@@ -521,6 +521,12 @@
 
         box.x = curX;
         box.y = curY;
+        // 开了网格吸附：松手时对齐到 8px 网格（贴边状态由下面统一处理，不吸附）
+        if (gridSnapEnabled) {
+          box.x = snapToGrid(box.x);
+          box.y = snapToGrid(box.y);
+          el.style.transform = `translate3d(${box.x}px, ${box.y}px, 0)`;
+        }
         // 展开状态下被手动拖动过：展开前的位置记忆作废，收起时就地收起
         if (!box.collapsed) box.preCollapse = null;
 

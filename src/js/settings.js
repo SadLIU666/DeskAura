@@ -215,6 +215,15 @@ swKeepSize.addEventListener('change', () => {
   showToast(swKeepSize.checked ? '排列将保留盒子原有尺寸' : '排列将按预设统一盒子尺寸');
 });
 
+// ===== 窗口：网格吸附（默认关，松手时对齐到 8px） =====
+const swGridSnap = document.getElementById('sw-grid-snap');
+swGridSnap.checked = localStorage.getItem('deskaura_grid_snap') === '1';
+swGridSnap.addEventListener('change', () => {
+  localStorage.setItem('deskaura_grid_snap', swGridSnap.checked ? '1' : '0');
+  emitSetting('gridSnap', swGridSnap.checked);
+  showToast(swGridSnap.checked ? '已开启网格吸附（8px）' : '已关闭网格吸附');
+});
+
 // ===== 快捷键：自定义 =====
 const hotkeyStatus = document.getElementById('hotkey-status');
 const hotkeyBtns = document.querySelectorAll('.hk-btn');

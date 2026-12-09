@@ -25,6 +25,20 @@
     localStorage.setItem('deskaura_layout_keep_size', layoutKeepSize ? '1' : '0');
   }
 
+  // 网格吸附：松手时把位置 / 尺寸对齐到 8px 网格，手摆也能整齐。
+  // 默认关闭——有人喜欢像素级微调，吸附反而碍事。
+  const GRID_STEP = 8;
+  let gridSnapEnabled = localStorage.getItem('deskaura_grid_snap') === '1';
+
+  function setGridSnapEnabled(v) {
+    gridSnapEnabled = !!v;
+    localStorage.setItem('deskaura_grid_snap', gridSnapEnabled ? '1' : '0');
+  }
+
+  function snapToGrid(v) {
+    return gridSnapEnabled ? Math.round(v / GRID_STEP) * GRID_STEP : Math.round(v);
+  }
+
   // 只有「不太宽」的盒子才自动收起：长条盒子收起来只剩一条窄缝，
   // 视觉上等于消失，直接贴靠边缘保持可见更合理
   function isDockHidable(boxOrW) {
@@ -225,7 +239,9 @@
   function commitBoxSize(box, el, rawW, rawH) {
     if (!box || !el || !el.isConnected || box.collapsed) return { w: box.w, h: box.h, clamped: false };
     if (!(rawW > 80) || !(rawH > 60)) return { w: box.w, h: box.h, clamped: false };
-    const target = clampBoxSizeAgainstNeighbors(box, rawW, rawH);
+    // 开了网格吸附就先把目标尺寸对齐，再交给限幅（限幅只会收缩，不会放大）
+    const wantW = snapToGrid(rawW), wantH = snapToGrid(rawH);
+    const target = clampBoxSizeAgainstNeighbors(box, wantW, wantH);
     const changed = Math.abs((box.w || 0) - target.w) > 1 || Math.abs((box.h || 0) - target.h) > 1;
     box.w = target.w;
     box.h = target.h;
@@ -449,10 +465,23 @@
         y += r.h + gap;
       });
     } else if (kind === 'sides') {
-      // 按当前顺序交替分到左右两侧；左列从屏幕左边往右排，右列从右边往左排，
-      // 尽量保住中间的空档。
-      const leftList = [], rightList = [];
-      active.forEach((b, i) => (i % 2 === 0 ? leftList : rightList).push(b));
+      // 按当前水平位置分边：中心线左侧的留左、右侧的去右，各自按原有上下顺序堆叠；
+      // 某一侧空了就退回「按顺序交替分配」，保证两侧都有内容。
+      const mid = vw / 2;
+      let leftList = [], rightList = [];
+      active.forEach(b => {
+        const r = getBoxBounds(b);
+        ((r.x + r.w / 2) <= mid ? leftList : rightList).push(b);
+      });
+      if (!leftList.length || !rightList.length) {
+        leftList = [];
+        rightList = [];
+        active.forEach((b, i) => (i % 2 === 0 ? leftList : rightList).push(b));
+      }
+      const byY = (a, b) => (getBoxBounds(a).y - getBoxBounds(b).y);
+      leftList.sort(byY);
+      rightList.sort(byY);
+      // 左列从屏幕左边往右排，右列从右边往左排，尽量保住中间的空档。
       const placeSide = (list, fromRight) => {
         let edge = fromRight ? vw - left : left;
         packColumns(list, availH, gap).forEach(col => {
@@ -501,7 +530,14 @@
     const keep = layoutKeepSize || kind === 'sides';
 
     if (keep) {
-      applyLayoutPresetKeepSize(kind, active, { left, top, gap, availW, availH, vw, vh });
+      // 保留尺寸时先按标准间距排；高度放不下就逐档压缩间距，实在放不下才如实提示
+      let fitted = false;
+      for (const g of [gap, 10, 6]) {
+        applyLayoutPresetKeepSize(kind, active, { left, top, gap: g, availW, availH, vw, vh });
+        const bottom = Math.max(...active.map(b => { const r = getBoxBounds(b); return r.y + r.h; }));
+        if (bottom <= vh - 16) { fitted = true; break; }
+      }
+      if (!fitted) showToast('屏幕高度放不下全部盒子，已尽量压缩间距，可手动微调');
     } else if (kind === 'cascade') {
       const stepX = Math.max(24, Math.round(availW * 0.05));
       const stepY = Math.max(20, Math.round(availH * 0.05));

@@ -95,6 +95,13 @@ pub fn recent_lines() -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// 前端性能埋点：把耗时类指标（扫描 / 渲染 / 图标回传量）写进诊断日志，
+/// 以后排查卡顿有数据可看，不用靠猜。
+#[tauri::command(async)]
+pub fn log_perf(msg: String) {
+    log("perf", msg);
+}
+
 /// 导出诊断日志到桌面，返回文件路径。
 /// 内容 = 本次运行的内存日志 + 落盘文件里的历史（滚动文件在前，时间正序）。
 /// 读两个日志文件再写到桌面，属于纯 IO，放线程池。
