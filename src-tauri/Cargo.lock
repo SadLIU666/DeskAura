@@ -733,7 +733,7 @@ dependencies = [
 
 [[package]]
 name = "deskaura"
-version = "0.7.24"
+version = "0.7.25"
 dependencies = [
  "base64 0.22.1",
  "dirs 5.0.1",

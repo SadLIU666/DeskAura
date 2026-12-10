@@ -4,9 +4,15 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.24_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.24/DeskAura_0.7.24_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.24_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.24/DeskAura_0.7.24_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.25_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.25/DeskAura_0.7.25_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.25_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.25/DeskAura_0.7.25_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.25 更新内容（拖拽与展开收起不再掉帧）
+
+- **拖拽盒子时关闭毛玻璃**：拖动期间不再每帧重新采样整块背景（与缩放一致），松手后恢复
+- **展开 / 收起动画期间关闭毛玻璃**：动画结束后 380ms 自动恢复
+- **命中区上报限频**：拖拽与动画期间命中区从「每帧全量测量」改为最多每 120ms 一次，减少强制同步布局与穿透切换次数
 
 ## v0.7.24 更新内容（图标缓存上限 + 统一焦点描边 + 动效 token + 搜索回车跳转）
 
