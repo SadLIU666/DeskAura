@@ -857,7 +857,9 @@ body.privacy-mode .note-area:focus {
 /* ================= 原生缩放期间临时关掉毛玻璃 =================
    CSS resize 会连续触发重排，backdrop-filter 每帧都要重新采样整块背景，
    拉大盒子时明显掉帧；松手（.resizing 被摘掉）立刻恢复。 */
-.fence-box.resizing {
+.fence-box.resizing,
+.fence-box.dragging,
+.fence-box.animating {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }

@@ -624,17 +624,22 @@
   let hitRectDirty = false;
   let lastHitRectsKey = '';
   let lastHitRectsAt = 0;
+  let lastFlushAt = 0;
 
   function syncHitRects() {
     if (!invoke || modalOpen) return;
     hitRectDirty = true;
     if (hitRectTimer) return;
+    // 展开 / 收起、拖拽、缩放期间尺寸每帧都在变：命中区最多每 120ms 量一次，
+    // 否则每帧 getBoundingClientRect（强制同步布局）+ IPC 会把动画拖成幻灯片。
+    const wait = Math.max(0, 120 - (Date.now() - lastFlushAt));
     hitRectTimer = setTimeout(() => {
       hitRectTimer = 0;
       if (!hitRectDirty) return;
       hitRectDirty = false;
+      lastFlushAt = Date.now();
       flushHitRects();
-    }, 0);
+    }, wait);
   }
 
   function flushHitRects() {

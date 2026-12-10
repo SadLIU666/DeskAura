@@ -346,6 +346,10 @@
       };
       box.collapsed = !box.collapsed;
       el.classList.toggle('collapsed', box.collapsed);
+      // 展开 / 收起动画期间关掉毛玻璃：背景每帧重新采样是掉帧主因，动画结束再恢复
+      el.classList.add('animating');
+      clearTimeout(el.__animTimer);
+      el.__animTimer = setTimeout(() => el.classList.remove('animating'), 380);
       if (box.collapsed) {
         el.style.height = '';
         // 展开时若被碰撞引擎挪了位，收起时回到展开前的原位，布局不会越挪越乱；
