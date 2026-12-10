@@ -4,9 +4,16 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.23_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.23/DeskAura_0.7.23_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.23_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.23/DeskAura_0.7.23_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.24_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.24/DeskAura_0.7.24_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.24_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.24/DeskAura_0.7.24_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.24 更新内容（图标缓存上限 + 统一焦点描边 + 动效 token + 搜索回车跳转）
+
+- **图标缓存加 LRU 上限**：前端图标缓存最多保留 2000 条，超限淘汰最久未用的，长时间运行内存不再只增不减
+- **统一键盘焦点描边**：主界面与设置页控件在键盘导航时显示一致的强调色描边，鼠标点击不打扰
+- **动效与形状 token 集中**：新增 `--dur-fast / --dur-mid / --dur-slow` 与 `--radius-s/m/l`，98 处时长统一改为引用 token，调手感只需改三行
+- **设置页搜索回车跳转**：回车直接切到第一个匹配项所在分区、滚动到可见位置并高亮
 
 ## v0.7.23 更新内容（两侧按位置分边 + 网格吸附 + 性能埋点）
 
