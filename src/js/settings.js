@@ -57,6 +57,25 @@ document.getElementById('search-input').addEventListener('input', (e) => {
   });
 });
 
+// 回车直接跳到第一个匹配项：切到它所在的分区、滚到可见位置并闪一下描边
+document.getElementById('search-input').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  const kw = e.target.value.trim();
+  if (!kw) return;
+  const hit = [...document.querySelectorAll('.card')].find(c => !c.classList.contains('hidden'));
+  if (!hit) { showToast('没有匹配的设置项'); return; }
+  const page = hit.closest('.page');
+  if (page) {
+    document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.page === page.dataset.page));
+    document.querySelectorAll('.page').forEach(p => p.classList.toggle('active', p === page));
+  }
+  hit.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  // 用 CSSOM 赋值，不新增内联 style 属性
+  hit.style.outline = '2px solid var(--accent)';
+  hit.style.outlineOffset = '2px';
+  setTimeout(() => { hit.style.outline = ''; hit.style.outlineOffset = ''; }, 1600);
+});
+
 // ===== 事件广播 =====
 function emitSetting(key, value) {
   // 通过全局事件广播给主窗口

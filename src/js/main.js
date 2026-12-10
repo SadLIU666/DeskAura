@@ -58,6 +58,18 @@
   // 图标增量：后端只回传变动项的 base64，未变项带 icon_unchanged 标记，
   // 这里用本地缓存补齐 —— 桌面动一个文件不再重发几 MB 的图标数据
   const desktopIconCache = new Map();
+  // 图标缓存上限：Map 保持插入顺序，先删再设 = 刷新成最新；超限时从队首淘汰最久未用的，
+  // 避免长时间运行、频繁换图标时内存只增不减。
+  const ICON_CACHE_MAX = 2000;
+
+  function rememberIcon(path, modified, data) {
+    desktopIconCache.delete(path);
+    desktopIconCache.set(path, { modified, data });
+    while (desktopIconCache.size > ICON_CACHE_MAX) {
+      const oldest = desktopIconCache.keys().next().value;
+      desktopIconCache.delete(oldest);
+    }
+  }
 
   function knownIconMap() {
     const out = {};
@@ -72,7 +84,7 @@
     const merged = incoming.map(item => {
       const modified = item.modified || 0;
       if (item.icon_data) {
-        desktopIconCache.set(item.path, { modified, data: item.icon_data });
+        rememberIcon(item.path, modified, item.icon_data);
         return item;
       }
       if (!item.icon_unchanged) return item;
@@ -80,7 +92,7 @@
       if (hit && hit.data && hit.modified === modified) return { ...item, icon_data: hit.data };
       const prev = prevByPath.get(item.path);
       if (prev && prev.icon_data && (prev.modified || 0) === modified) {
-        desktopIconCache.set(item.path, { modified, data: prev.icon_data });
+        rememberIcon(item.path, modified, prev.icon_data);
         return { ...item, icon_data: prev.icon_data };
       }
       return item;
