@@ -22,6 +22,9 @@
     const problems = [];
     Object.values(modules).forEach((m) => {
       m.requires.forEach((dep) => {
+        // 'modules' 指的就是这张登记表自己（不是另一个脚本），lint 对它同样放行；
+        // 少了这一句，state / settings 声明的依赖就会让校验在启动末尾必抛异常
+        if (dep === 'modules') return;
         if (!modules[dep]) problems.push(m.name + ' 依赖的模块未声明：' + dep);
       });
     });

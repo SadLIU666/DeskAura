@@ -4,9 +4,19 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.29_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.29/DeskAura_0.7.29_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.29_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.29/DeskAura_0.7.29_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.30_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.30/DeskAura_0.7.30_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.30_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.30/DeskAura_0.7.30_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.30 更新内容（悬浮件材质统一 + 修复 .url 图标变白纸）
+
+- **悬浮件与盒子共用同一套液态玻璃**：搜索框、命令面板、悬浮胶囊、右键菜单、提示条、模态弹窗、图标悬停提示原先是「深色渐变色块 + 两层阴影」，和盒子（追光高光 + 虹彩 + 磨砂噪点 + 棱镜晶边 + 壁纸色内发光）不是同一代材质，同屏出现像两个产品。现在材质、阴影、主题变量全部一致；亮壁纸下自动加压，列表文字补细投影，命令面板滚动条不再是最刺眼的系统白条
+- **搜索框与命令面板对齐**：原先 376 / 420 两个宽度、边缘错开，现在统一 `min(440px, 100vw - 48px)`，窄屏一起收缩
+- **修复 `.url` 图标变成白色文档**：图标抽取挪到协议处理线程后没有初始化 COM，shell 对 Internet 快捷方式会直接给「未知文件类型」的通用白纸（实测同一文件：有 COM 是真实图标，没有则是白纸）。现在抽取前显式初始化并配对释放；图标地址与磁盘缓存键都带上抽取规则版本，旧图（磁盘 + 浏览器缓存）自动作废
+- **非图片文件一律先要纯图标**：只有图片才先要缩略图，避免 shell 把普通文件解析成预览图
+- **清理 `.fence-box` 重复规则**：旧版那一整套外观声明后来被整体覆盖却没删，改外观容易改错地方；合并后逐项比对计算样式，零差异
+- **修复模块依赖校验**：`verifyModules()` 在两个页面启动末尾都会抛未捕获异常（依赖了未声明的 `modules`），安全网形同虚设；现在与 lint 规则一致
+- **清理剪贴板僵尸条目**：历史里指向已清理原图的图片条目会在启动时剪掉并落盘，不再每次启动发一堆 404
 
 ## v0.7.29 更新内容（图标彻底移出 JS 堆 + 状态拆分 + CSP 收紧）
 

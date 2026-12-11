@@ -8,6 +8,8 @@
   async function init() {
     const t0 = performance.now();
     let scanMs = 0, itemCount = 0, iconCount = 0, unchanged = false;
+    // 渲染前先剪掉死记录：否则剪贴板格子一画出来就会对着一堆已删除的原图发 404
+    await pruneDeadClipImages();
     if (invoke) {
       const tScan = performance.now();
       const res = await invoke('get_desktop_items', { knownSignature: lastDesktopSignature });
@@ -60,6 +62,23 @@
   // 这里只要清掉签名，逼下一次扫描给出新地址
   function resetDesktopScanCache() {
     lastDesktopSignature = null;
+  }
+
+  // 剪贴板历史里指向已清理原图的图片条目是死记录：原图只留最近 30 张，
+  // 历史却一直留着旧路径，渲染时请求缩略图只会得到 404 并显示「图片已被清理」。
+  // 启动时问一次后端现存哪些原图，把死条目剪掉并落盘
+  async function pruneDeadClipImages() {
+    if (!invoke || !Array.isArray(clipboardHistory)) return;
+    if (!clipboardHistory.some(e => e && e.kind === 'image')) return;
+    try {
+      const alive = new Set(await invoke('list_clip_image_names'));
+      const baseName = p => String(p || '').split(/[\\/]/).pop() || '';
+      const dead = clipboardHistory.filter(e => e && e.kind === 'image' && !alive.has(baseName(e.path)));
+      if (!dead.length) return;
+      clipboardHistory = clipboardHistory.filter(e => !dead.includes(e));
+      saveWidgetData();
+      showToast(`已清理 ${dead.length} 条失效的图片记录`);
+    } catch (_) {}
   }
 
   // ===== 拖拽入盒：从资源管理器 / 浏览器把文件拖到盒子 =====

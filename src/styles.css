@@ -35,19 +35,11 @@ body.peek-active #peek-backdrop { opacity: 1; pointer-events: auto; }
 #guide-v { width: 1px; top: 0; bottom: 0; } #guide-h { height: 1px; left: 0; right: 0; }
 
 /* ================= 苹果 Liquid Glass 液态玻璃盒子 ================= */
+/* 布局与尺寸在这里；外观（边框 / 阴影 / 毛玻璃 / 过渡）在后面「液态玻璃」一节统一给。
+   旧版这里还有一整套同名外观声明，后来被那一节整体覆盖，留着只会让人改错地方 */
 .fence-box {
   position: absolute; left: 0; top: 0; pointer-events: auto;
   display: flex; flex-direction: column; overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow:
-    0 18px 44px rgba(0, 0, 0, 0.42),
-    0 2px 10px rgba(0, 0, 0, 0.24),
-    inset 0 1px 0 rgba(255, 255, 255, var(--rim-alpha)),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.08),
-    inset 0 0 24px rgba(255, 255, 255, 0.04);
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
-  transition: opacity 0.24s var(--fluid), box-shadow 0.24s var(--fluid), border-color 0.22s var(--fluid), border-radius 0.28s var(--spring), transform 0.26s var(--fluid);
   resize: both;
   /* 尺寸上限：再长也长不过屏幕，避免「拖到右边整块跑出视口」 */
   max-width: calc(100vw - 32px);
@@ -56,25 +48,22 @@ body.peek-active #peek-backdrop { opacity: 1; pointer-events: auto; }
   --my: 0%;
 }
 
+/* 定位与层级在这里，底色配方在后面「液态玻璃」一节（追光 + 虹彩 + 压暗 + 噪点） */
 .fence-box::before {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background:
-    radial-gradient(240px circle at var(--mx) var(--my), rgba(255, 255, 255, var(--specular-alpha)), transparent 70%),
-    linear-gradient(180deg, rgba(255, 255, 255, calc(var(--specular-alpha) * 0.85)) 0%, rgba(255, 255, 255, 0.02) 26%, transparent 55%);
   pointer-events: none;
   z-index: 1;
 }
 
+/* 棱镜晶边：定位与遮罩在这里，晶边渐变和线宽在后面「液态玻璃」一节 */
 .fence-box::after {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: 1.25px;
-  background: linear-gradient(160deg, rgba(255, 255, 255, calc(var(--rim-alpha) * 1.35)) 0%, rgba(255, 255, 255, 0.14) 38%, rgba(255, 255, 255, 0.04) 70%, rgba(255, 255, 255, 0.22) 100%);
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
@@ -82,41 +71,12 @@ body.peek-active #peek-backdrop { opacity: 1; pointer-events: auto; }
   z-index: 2;
 }
 
-.fence-box:hover {
-  border-color: rgba(255, 255, 255, 0.28);
-  box-shadow:
-    0 22px 52px rgba(0, 0, 0, 0.48),
-    0 4px 14px rgba(0, 0, 0, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, calc(var(--rim-alpha) + 0.14)),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.12),
-    inset 0 0 28px rgba(255, 255, 255, 0.06);
-}
-
-.fence-box.dragging {
-  transition: none !important;
-  will-change: transform;
-  z-index: 500 !important;
-  border-color: var(--accent) !important;
-  box-shadow: 0 26px 60px rgba(0, 0, 0, 0.58), 0 0 0 1.5px var(--accent);
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-.fence-box.drag-over {
-  border-color: #34d399 !important;
-  box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.72), 0 18px 44px rgba(0, 0, 0, 0.48);
-}
-
-.fence-box.collapsed {
-  height: 42px !important;
-  border-radius: 21px !important;
-  resize: none;
-}
 .fence-box.locked { resize: none; }
-
 .fence-box.docked-left, .fence-box.docked-right { z-index: 320; }
-/* 收起时保留 34px 抓取条：原来的 14px 对长条盒子几乎摸不到，收起就等于消失 */
-.fence-box.docked-left.dock-hidden { transform: translate3d(calc(-100% + var(--dock-tab, 34px)), var(--dock-y, 80px), 0) !important; opacity: 0.92; }
-.fence-box.docked-right.dock-hidden { transform: translate3d(calc(100vw - var(--dock-tab, 34px)), var(--dock-y, 80px), 0) !important; opacity: 0.92; }
+/* 收起时保留 34px 抓取条：原来的 14px 对长条盒子几乎摸不到，收起就等于消失。
+   透明度在后面「液态玻璃」一节统一给（0.82），这里只留滑出位移 */
+.fence-box.docked-left.dock-hidden { transform: translate3d(calc(-100% + var(--dock-tab, 34px)), var(--dock-y, 80px), 0) !important; }
+.fence-box.docked-right.dock-hidden { transform: translate3d(calc(100vw - var(--dock-tab, 34px)), var(--dock-y, 80px), 0) !important; }
 .fence-box.docked-left.dock-hidden .fence-header,
 .fence-box.docked-right.dock-hidden .fence-header { opacity: 0.22; }
 /* 抓取条：半透明高亮 + 滑动方向箭头，不悬停也能看出这里能点 */
@@ -619,6 +579,7 @@ body.wallpaper-bright .icon-name {
 body.ui-compact { --box-pad-x: 8px; --box-pad-y: 5px; --hdr-height: 36px; --widget-gap: 5px; }
 body.ui-cozy    { --box-pad-x: 16px; --box-pad-y: 12px; --hdr-height: 46px; --widget-gap: 11px; }
 
+/* 盒子外观的唯一来源：边框 / 阴影 / 毛玻璃 / 过渡。布局与尺寸在文件开头那一节 */
 .fence-box {
   contain: layout style;
   border: 1px solid rgba(255, 255, 255, 0.15);
@@ -862,6 +823,9 @@ body.fx-low #ctx-menu,
 body.fx-low #control-pill,
 body.fx-low #search-bar,
 body.fx-low #palette-panel,
+body.fx-low #icon-tip,
+body.fx-low #toast,
+body.fx-low .diy-modal,
 body.fx-low .diy-modal > .modal-footer {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -933,3 +897,122 @@ body.fx-low .fence-box::before { animation: none !important; }
 .weather-updated { font-size: 10px; color: var(--text-sub); margin-top: 2px; opacity: 0.8; }
 .weather-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .w-refresh-mini { padding: 2px 7px; font-size: 10px; }
+
+/* ================= 悬浮件与盒子共用同一套液态玻璃 =================
+   搜索框 / 命令面板 / 悬浮胶囊 / 右键菜单 / 提示条原先是「深色渐变色块 + 两层阴影」，
+   盒子却是追光高光 + 虹彩 + 磨砂噪点 + 棱镜晶边 + 壁纸色内发光 —— 同屏出现像两个产品。
+   这里把盒子的配方原样铺到这些悬浮件上（材质 / 阴影 / 主题变量全部一致），
+   形状保持各自语义：输入类仍是胶囊，面板类仍是圆角矩形。
+   配方写在元素自己的 background 上而不是 ::before：命令面板和右键菜单带滚动，
+   写在伪元素上会跟着内容一起滚走，边缘就露底了。 */
+#search-bar,
+#palette-panel,
+#control-pill,
+#control-pill.auto-collapsed,
+#ctx-menu,
+#toast,
+#icon-tip,
+.diy-modal {
+  --mx: 50%;
+  --my: 0%;
+  background-color: transparent;
+  background-image:
+    radial-gradient(280px circle at var(--mx) var(--my), rgba(255, 255, 255, calc(var(--specular-alpha) * 1.15)), rgba(186, 230, 253, calc(var(--specular-alpha) * 0.28)) 38%, transparent 72%),
+    linear-gradient(180deg, rgba(255, 255, 255, calc(var(--specular-alpha) * 0.92)) 0%, rgba(255, 255, 255, 0.03) 20%, transparent 48%, rgba(var(--wallpaper-tint), var(--tint-strength)) 100%),
+    linear-gradient(125deg, rgba(56, 189, 248, 0.06) 0%, rgba(192, 132, 252, 0.05) 45%, rgba(var(--wallpaper-tint), calc(var(--tint-strength) * 0.55)) 100%),
+    linear-gradient(180deg, rgba(10, 12, 18, var(--bright-scrim)), rgba(10, 12, 18, var(--bright-scrim))),
+    var(--grain-svg);
+  background-size: 100% 100%, 100% 100%, 220% 220%, 100% 100%, 140px 140px;
+  background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, repeat;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat)) contrast(1.04);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat)) contrast(1.04);
+  box-shadow:
+    0 20px 48px rgba(0, 0, 0, 0.44),
+    0 4px 14px rgba(0, 0, 0, 0.26),
+    0 0 0 0.5px rgba(255, 255, 255, 0.12),
+    inset 0 1.25px 0.5px rgba(255, 255, 255, calc(var(--rim-alpha) + 0.12)),
+    inset 0 -1px 1px rgba(186, 230, 253, 0.14),
+    inset 1px 0 1px rgba(165, 243, 252, 0.10),
+    inset -1px 0 1px rgba(232, 121, 247, 0.08),
+    inset 0 0 28px rgba(var(--wallpaper-tint), calc(var(--tint-strength) * 0.72));
+}
+
+/* 压在壁纸之上要读得清：输入类压暗一档，结果列表 / 菜单压得更深；
+   自动收起的胶囊保持更通透，不然收起来反而更显眼 */
+#search-bar,
+#control-pill { --bright-scrim: 0.26; }
+#control-pill.auto-collapsed { --bright-scrim: 0.14; }
+#palette-panel,
+#ctx-menu { --bright-scrim: 0.42; }
+#icon-tip { --bright-scrim: 0.5; }
+#toast { --bright-scrim: 0.46; border-color: rgba(56, 189, 248, 0.45); }
+/* 弹窗是「读表单」的地方，压得最深：既要透出壁纸的色调，又不能影响控件辨识 */
+.diy-modal { --bright-scrim: 0.62; }
+
+/* 搜索框与命令面板左右边线对齐（原先 376 / 420 两个宽度，边缘错开），窄屏一起收缩 */
+#search-bar,
+#palette-panel { width: min(440px, calc(100vw - 48px)); }
+
+/* 悬停态与盒子一致：边框提亮（聚焦时让位给焦点描边） */
+#search-bar:hover:not(:focus-within),
+#control-pill:hover,
+#palette-panel:hover,
+#ctx-menu:hover { border-color: rgba(255, 255, 255, 0.30); }
+
+/* 聚焦：保留青色描边，阴影沿用玻璃配方，不退回旧版的两层阴影 */
+#search-bar:focus-within {
+  border-color: rgba(56, 189, 248, 0.65);
+  box-shadow:
+    0 0 0 2px rgba(56, 189, 248, 0.22),
+    0 20px 48px rgba(0, 0, 0, 0.44),
+    0 4px 14px rgba(0, 0, 0, 0.26),
+    inset 0 1.25px 0.5px rgba(255, 255, 255, calc(var(--rim-alpha) + 0.12)),
+    inset 0 -1px 1px rgba(186, 230, 253, 0.14),
+    inset 0 0 28px rgba(var(--wallpaper-tint), calc(var(--tint-strength) * 0.72));
+}
+
+/* 棱镜微色散晶边：只给不带滚动的三个（带滚动的会把晶边滚走） */
+#search-bar::after,
+#control-pill::after,
+#toast::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.4px;
+  background: linear-gradient(
+    148deg,
+    rgba(255, 255, 255, calc(var(--rim-alpha) * 1.55)) 0%,
+    rgba(165, 243, 252, calc(var(--rim-alpha) * 0.95)) 16%,
+    rgba(255, 255, 255, 0.14) 42%,
+    rgba(255, 255, 255, 0.05) 68%,
+    rgba(232, 121, 247, calc(var(--rim-alpha) * 0.55)) 88%,
+    rgba(125, 211, 252, calc(var(--rim-alpha) * 0.85)) 100%
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+/* 亮壁纸下再压一档：盒子靠 body.wallpaper-bright 统一加压，
+   悬浮件用了固定压暗值，得自己跟上，否则亮壁纸上列表文字会发虚 */
+body.wallpaper-bright #search-bar,
+body.wallpaper-bright #control-pill { --bright-scrim: 0.46; }
+body.wallpaper-bright #palette-panel,
+body.wallpaper-bright #ctx-menu { --bright-scrim: 0.62; }
+body.wallpaper-bright #icon-tip { --bright-scrim: 0.62; }
+body.wallpaper-bright .diy-modal { --bright-scrim: 0.74; }
+
+/* 列表文字压在透光玻璃上：补一层细投影，亮背景上也锐利 */
+#palette-panel .palette-item,
+#palette-panel .palette-group,
+#ctx-menu .ctx-item,
+#icon-tip { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5); }
+
+/* 命令面板的滚动条：默认是系统白条，在玻璃上非常刺眼，统一成右键菜单那种细条 */
+#palette-panel { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.25) transparent; }
+#palette-panel::-webkit-scrollbar { width: 6px; }
+#palette-panel::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.22); border-radius: 99px; }
+#palette-panel::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.34); }

@@ -14,8 +14,10 @@ use windows::Win32::Graphics::Gdi::{
     CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO,
     BITMAPINFOHEADER, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ,
 };
+use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
 use windows::Win32::UI::Shell::{
-    IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_ICONONLY, SIIGBF_RESIZETOFIT,
+    IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF, SIIGBF_ICONONLY,
+    SIIGBF_RESIZETOFIT,
 };
 
 /// 图标位图最大边长：超过说明 shell 没按请求尺寸缩放，给回的是整张原图
@@ -23,6 +25,9 @@ const MAX_ICON_DIM: i32 = 256;
 /// 磁盘图标缓存的清理阈值：超过 30 天或超过 2000 个文件就从最旧的开始删
 const ICON_CACHE_MAX_AGE: Duration = Duration::from_secs(30 * 24 * 3600);
 const ICON_CACHE_MAX_FILES: usize = 2000;
+/// 抽取规则变了就 +1：磁盘缓存键和图标地址都带上它，
+/// 旧图标（磁盘上的 PNG 与浏览器里的 HTTP 缓存）自动作废
+const ICON_CACHE_VERSION: u32 = 2;
 
 /// 图标 PNG 缓存目录（%LOCALAPPDATA%\DeskAura\icons）
 pub fn icon_cache_dir() -> PathBuf {
@@ -35,19 +40,21 @@ pub fn icon_cache_dir() -> PathBuf {
 /// 图标地址：路径做 base64url 编码放进 URL，页面只拿这个短字符串。
 /// Windows 上 wry 把自定义协议注册成 `http://<协议名>.*`（Tauri 自己的页面也是
 /// `http://tauri.localhost/`），所以这里用 http://icon.localhost 而不是 icon://。
-/// `m` 是扫描时的修改时间，文件变了地址就变；`g` 是缓存代，清理缓存后地址也变，
-/// 浏览器不会拿旧图顶替新图标
+/// `m` 是扫描时的修改时间，文件变了地址就变；`g` 是缓存代，清理缓存后地址也变；
+/// `v` 是抽取规则版本，规则一改旧图自动作废 —— 浏览器不会拿旧图顶替新图标
 pub fn icon_url(path: &str, modified: u64, gen: u64) -> String {
     format!(
-        "http://icon.localhost/{}.png?m={}&g={}",
+        "http://icon.localhost/{}.png?m={}&g={}&v={}",
         b64url_encode(path),
         modified,
-        gen
+        gen,
+        ICON_CACHE_VERSION
     )
 }
 
 fn icon_key(path: &str, modified: u64) -> String {
     let mut h = DefaultHasher::new();
+    ICON_CACHE_VERSION.hash(&mut h);
     path.hash(&mut h);
     modified.hash(&mut h);
     format!("{:016x}", h.finish())
@@ -80,7 +87,7 @@ pub fn serve_icon_png(path: &Path, extract_lock: &Mutex<()>) -> Option<Vec<u8>> 
         if let Ok(bytes) = fs::read(&file) {
             return Some(bytes);
         }
-        extract_native_icon_png(path)?
+        extract_icon_with_com(path)?
     };
 
     let tmp = file.with_extension("png.tmp");
@@ -155,8 +162,61 @@ pub fn prune_icon_cache_dir() {
     }
 }
 
+/// 图片类文件才先要缩略图；其余文件一律先要纯图标。
+/// RESIZETOFIT 不带 ICONONLY 时，shell 对 .url（Internet 快捷方式）这类文件会给
+/// 「未知文件类型」的通用白纸，尺寸又不超过上限，于是直接被采用 —— 纯图标那一档永远轮不到，
+/// 表现就是盒子里的 .url 全是白纸图标，而资源管理器里是正常图标
+fn icon_flag_sets(path: &Path) -> [SIIGBF; 2] {
+    if !path.is_dir() && is_thumbnail_worthy(path) {
+        [SIIGBF_RESIZETOFIT, SIIGBF_ICONONLY | SIIGBF_RESIZETOFIT]
+    } else {
+        [SIIGBF_ICONONLY | SIIGBF_RESIZETOFIT, SIIGBF_RESIZETOFIT]
+    }
+}
+
+fn is_thumbnail_worthy(path: &Path) -> bool {
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    matches!(
+        ext.as_str(),
+        "jpg"
+            | "jpeg"
+            | "png"
+            | "gif"
+            | "bmp"
+            | "webp"
+            | "tif"
+            | "tiff"
+            | "heic"
+            | "heif"
+            | "avif"
+            | "jfif"
+    )
+}
+
+/// 抽取前必须初始化 COM：shell 的图标解析是 COM 调用。
+/// 协议处理线程在阻塞线程池里，默认没有初始化 —— 少了这一步，
+/// shell 对 .url 这类文件会直接给成「未知文件类型」的通用白纸（实测同一文件
+/// 有 COM 是真实图标、没有则是白纸）。用完配对 CoUninitialize，不给池化线程留计数
+pub(crate) fn extract_icon_with_com(path: &Path) -> Option<Vec<u8>> {
+    unsafe {
+        let hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let png = extract_native_icon_png(path);
+        if hr.is_ok() {
+            CoUninitialize();
+        }
+        png
+    }
+}
+
 /// 抽取文件 / 目录的原生图标，返回 PNG 字节（请求 96×96，超过 256px 视为 shell 没缩放）
 pub fn extract_native_icon_png(path: &Path) -> Option<Vec<u8>> {
+    extract_png_with(path, &icon_flag_sets(path))
+}
+
+fn extract_png_with(path: &Path, flag_sets: &[SIIGBF]) -> Option<Vec<u8>> {
     let path_str = path.to_string_lossy();
     let wide_path: Vec<u16> = path_str.encode_utf16().chain(std::iter::once(0)).collect();
 
@@ -169,18 +229,8 @@ pub fn extract_native_icon_png(path: &Path) -> Option<Vec<u8>> {
         // 旧版带 BIGGERSIZEOK：对照片类文件 shell 会直接返回整张原图（实测 2720×1530），
         // 编码成 PNG base64 后单张就 11MB，几十张堆进页面 = 150MB 的 JS 堆，
         // 之后每次 V8 完整 GC 都要卡 0.6 秒（表现就是拖动、展开都掉帧）。
-        let flag_sets = [
-            if path.is_dir() {
-                SIIGBF_ICONONLY | SIIGBF_RESIZETOFIT
-            } else {
-                SIIGBF_RESIZETOFIT
-            },
-            // 第一档没按尺寸缩放时退到纯图标
-            SIIGBF_ICONONLY | SIIGBF_RESIZETOFIT,
-        ];
-
         let mut picked: Option<(HBITMAP, i32, i32)> = None;
-        for flags in flag_sets {
+        for &flags in flag_sets {
             let Ok(hbmp) = factory.GetImage(size, flags) else {
                 continue;
             };
@@ -443,5 +493,62 @@ mod wallpaper_tests {
                 t.luminance
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod icon_flag_tests {
+    use super::*;
+
+    /// 造一个带 IconFile 的 .url（指向 notepad.exe），返回路径
+    fn probe_url() -> Option<PathBuf> {
+        let dir = std::env::temp_dir().join("deskaura_icon_flag_test");
+        fs::create_dir_all(&dir).ok()?;
+        let root = std::env::var("SystemRoot").ok()?;
+        let icon = PathBuf::from(root).join(r"System32\notepad.exe");
+        if !icon.exists() {
+            return None;
+        }
+        let url = dir.join("probe.url");
+        let body = format!(
+            "[InternetShortcut]\r\nURL=https://example.com\r\nIconFile={}\r\nIconIndex=0\r\n",
+            icon.display()
+        );
+        fs::write(&url, body).ok()?;
+        Some(url)
+    }
+
+    /// 只有图片才先要缩略图；.url / .lnk / 目录都必须先要纯图标
+    #[test]
+    fn non_image_files_ask_for_icon_only_first() {
+        let icon_only = SIIGBF_ICONONLY | SIIGBF_RESIZETOFIT;
+        assert_eq!(icon_flag_sets(Path::new("a.url"))[0], icon_only);
+        assert_eq!(icon_flag_sets(Path::new("a.lnk"))[0], icon_only);
+        assert_eq!(icon_flag_sets(Path::new("a.txt"))[0], icon_only);
+        assert_eq!(icon_flag_sets(&std::env::temp_dir())[0], icon_only);
+        assert_eq!(icon_flag_sets(Path::new("a.png"))[0], SIIGBF_RESIZETOFIT);
+    }
+
+    /// 抽取必须在没有 COM 的新线程里也拿到正确图标：
+    /// 协议处理线程（阻塞线程池）默认没有 COM，抽取函数得自己初始化，
+    /// 否则 shell 会把 .url 这类文件解析成通用白纸
+    /// （实测同一文件：有 COM 是真实图标，没有则是白纸）
+    #[test]
+    fn extraction_works_on_fresh_thread_without_caller_com() {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        }
+        let Some(url) = probe_url() else {
+            return; // 没有 notepad 的环境直接跳过
+        };
+        let expected = extract_native_icon_png(&url);
+        assert!(expected.is_some(), "基准抽取应当成功");
+
+        let p2 = url.clone();
+        let got = std::thread::spawn(move || extract_icon_with_com(&p2))
+            .join()
+            .ok()
+            .flatten();
+        assert_eq!(got, expected, "新线程里必须由抽取函数自己初始化 COM");
     }
 }

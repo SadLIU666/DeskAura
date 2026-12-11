@@ -178,6 +178,22 @@ pub fn serve_clip_thumb(name: &str) -> Option<Vec<u8>> {
     Some(png)
 }
 
+/// 现存的原图文件名：前端启动时拿它剪掉历史里指向已清理原图的死记录
+#[tauri::command(async)]
+pub fn list_clip_image_names() -> Vec<String> {
+    let Some(dir) = clip_images_dir() else {
+        return Vec::new();
+    };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|e| e.file_name().to_str().map(|s| s.to_string()))
+        .filter(|n| n.ends_with(".png"))
+        .collect()
+}
+
 /// 把 RGBA 像素编码为 PNG
 fn encode_png(rgba: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
     let mut out = Vec::new();
