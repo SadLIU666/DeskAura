@@ -4,9 +4,14 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.30_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.30/DeskAura_0.7.30_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.30_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.30/DeskAura_0.7.30_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.31_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.31/DeskAura_0.7.31_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.31_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.31/DeskAura_0.7.31_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.31 更新内容（图标大小统一）
+
+- **图标内容归一化**：部分图标是「纯色底 + 中间一个小图案」（例如黑底中间一个小红标），放在深色玻璃盒子里只看得见那个小图案，看上去就比别的图标小一圈。现在抽取后按内容裁掉留白、等比放大到画布，底色仍然托在图案周围（黑底白字这类靠底色给对比的不受影响）；已经铺满画布的图标原样不动
+- **缓存版本升级**：图标地址与磁盘缓存键都带上抽取规则版本，磁盘和浏览器里的旧图标自动作废，不会「修好了还显示旧图」
 
 ## v0.7.30 更新内容（悬浮件材质统一 + 修复 .url 图标变白纸）
 

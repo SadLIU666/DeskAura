@@ -27,7 +27,7 @@ const ICON_CACHE_MAX_AGE: Duration = Duration::from_secs(30 * 24 * 3600);
 const ICON_CACHE_MAX_FILES: usize = 2000;
 /// 抽取规则变了就 +1：磁盘缓存键和图标地址都带上它，
 /// 旧图标（磁盘上的 PNG 与浏览器里的 HTTP 缓存）自动作废
-const ICON_CACHE_VERSION: u32 = 2;
+const ICON_CACHE_VERSION: u32 = 3;
 
 /// 图标 PNG 缓存目录（%LOCALAPPDATA%\DeskAura\icons）
 pub fn icon_cache_dir() -> PathBuf {
@@ -211,6 +211,150 @@ pub(crate) fn extract_icon_with_com(path: &Path) -> Option<Vec<u8>> {
     }
 }
 
+/// 图标归一化：把「纯色底 + 小图案」这类图标的留白裁掉、图案等比放大到画布，
+/// 让所有图标的可见内容一样大。
+///
+/// 背景色取自最外一圈：外圈不是纯色（照片、满铺图案）就原样返回，不做任何处理；
+/// 裁剪时保留一圈边距，底色仍然托在图案周围（黑底白字这类靠底色给对比）。
+/// 典型场景：黑底 + 中间一个小红标的图标，放在深色玻璃盒子里只看得见那个小标，
+/// 看上去就比别的图标小一圈。
+fn normalize_icon_content(rgba: &[u8], w: usize, h: usize) -> Option<Vec<u8>> {
+    if w < 8 || h < 8 || rgba.len() < w * h * 4 {
+        return None;
+    }
+    let px = |x: usize, y: usize| -> [u8; 4] {
+        let i = (y * w + x) * 4;
+        [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
+    };
+
+    // 图标最外圈常有一圈描边（黑底图标就是浅色细边）：背景色采样与内容包围盒都往里收一点，
+    // 否则背景色会取成描边色、包围盒会被描边撑满，等于什么都没处理
+    let frame = (w.min(h) * 3 / 100).max(2);
+    if w <= frame * 2 + 2 || h <= frame * 2 + 2 {
+        return None;
+    }
+
+    // 1) 背景色：frame 处那一圈里出现最多的颜色，要占到七成以上才算纯色底
+    let mut ring: Vec<[u8; 4]> = Vec::with_capacity((w + h) * 2);
+    for x in frame..(w - frame) {
+        ring.push(px(x, frame));
+        ring.push(px(x, h - 1 - frame));
+    }
+    for y in (frame + 1)..(h - 1 - frame) {
+        ring.push(px(frame, y));
+        ring.push(px(w - 1 - frame, y));
+    }
+    ring.sort_unstable();
+    let mut bg = ring[0];
+    let mut bg_count = 0usize;
+    let mut i = 0;
+    while i < ring.len() {
+        let mut j = i;
+        while j < ring.len() && ring[j] == ring[i] {
+            j += 1;
+        }
+        if j - i > bg_count {
+            bg_count = j - i;
+            bg = ring[i];
+        }
+        i = j;
+    }
+    if bg_count * 10 < ring.len() * 7 {
+        return None;
+    }
+
+    // 2) 内容包围盒：只看 frame 以内，与背景色差异超过阈值的像素
+    let (mut min_x, mut max_x, mut min_y, mut max_y) = (w, 0usize, h, 0usize);
+    let mut found = false;
+    for y in frame..(h - frame) {
+        for x in frame..(w - frame) {
+            let p = px(x, y);
+            let diff = p[0]
+                .abs_diff(bg[0])
+                .max(p[1].abs_diff(bg[1]))
+                .max(p[2].abs_diff(bg[2]))
+                .max(p[3].abs_diff(bg[3]));
+            if diff > 20 {
+                found = true;
+                min_x = min_x.min(x);
+                max_x = max_x.max(x);
+                min_y = min_y.min(y);
+                max_y = max_y.max(y);
+            }
+        }
+    }
+    if !found {
+        return None;
+    }
+    let (bw, bh) = (max_x - min_x + 1, max_y - min_y + 1);
+    if bw * 100 >= w * 88 && bh * 100 >= h * 88 {
+        return None; // 已经基本铺满，不动
+    }
+
+    // 3) 留一圈边距再裁，底色仍然围在图案周围
+    let margin = (w.min(h) * 6 / 100).max(2);
+    let x0 = min_x.saturating_sub(margin);
+    let y0 = min_y.saturating_sub(margin);
+    let x1 = (max_x + margin).min(w - 1);
+    let y1 = (max_y + margin).min(h - 1);
+    let (cw, ch) = (x1 - x0 + 1, y1 - y0 + 1);
+
+    // 4) 等比放大到画布（contain），四周用背景色补齐
+    let scale = (w as f64 / cw as f64).min(h as f64 / ch as f64);
+    let dw = ((cw as f64 * scale).round() as usize).clamp(1, w);
+    let dh = ((ch as f64 * scale).round() as usize).clamp(1, h);
+    let ox = (w - dw) / 2;
+    let oy = (h - dh) / 2;
+
+    let mut out = vec![0u8; w * h * 4];
+    for chunk in out.as_chunks_mut::<4>().0 {
+        chunk.copy_from_slice(&bg);
+    }
+
+    // 预乘插值：透明边缘不会出现黑边
+    let sample = |p: [u8; 4]| -> [f64; 4] {
+        let a = p[3] as f64 / 255.0;
+        [
+            p[0] as f64 * a,
+            p[1] as f64 * a,
+            p[2] as f64 * a,
+            p[3] as f64,
+        ]
+    };
+    for y in 0..dh {
+        let sy = (y0 as f64 + (y as f64 + 0.5) / scale - 0.5).clamp(0.0, (h - 1) as f64);
+        let ya = sy.floor() as usize;
+        let yb = (ya + 1).min(h - 1);
+        let fy = sy - ya as f64;
+        for x in 0..dw {
+            let sx = (x0 as f64 + (x as f64 + 0.5) / scale - 0.5).clamp(0.0, (w - 1) as f64);
+            let xa = sx.floor() as usize;
+            let xb = (xa + 1).min(w - 1);
+            let fx = sx - xa as f64;
+            let p00 = sample(px(xa, ya));
+            let p10 = sample(px(xb, ya));
+            let p01 = sample(px(xa, yb));
+            let p11 = sample(px(xb, yb));
+            let o = ((oy + y) * w + ox + x) * 4;
+            let mut acc = [0f64; 4];
+            for c in 0..4 {
+                let top = p00[c] * (1.0 - fx) + p10[c] * fx;
+                let bot = p01[c] * (1.0 - fx) + p11[c] * fx;
+                acc[c] = top * (1.0 - fy) + bot * fy;
+            }
+            let a = acc[3];
+            if a > 0.5 {
+                let k = 255.0 / a;
+                out[o] = (acc[0] * k).round().clamp(0.0, 255.0) as u8;
+                out[o + 1] = (acc[1] * k).round().clamp(0.0, 255.0) as u8;
+                out[o + 2] = (acc[2] * k).round().clamp(0.0, 255.0) as u8;
+                out[o + 3] = a.round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    Some(out)
+}
+
 /// 抽取文件 / 目录的原生图标，返回 PNG 字节（请求 96×96，超过 256px 视为 shell 没缩放）
 pub fn extract_native_icon_png(path: &Path) -> Option<Vec<u8>> {
     extract_png_with(path, &icon_flag_sets(path))
@@ -304,6 +448,9 @@ fn extract_png_with(path: &Path, flag_sets: &[SIIGBF]) -> Option<Vec<u8>> {
                 }
             }
         }
+
+        // 纯色底 + 小图案的图标：把留白裁掉、图案放大到画布，保证可见内容一样大
+        let buf = normalize_icon_content(&buf, width as usize, height as usize).unwrap_or(buf);
 
         let mut png_bytes = Vec::with_capacity((width * height) as usize);
         {
@@ -550,5 +697,59 @@ mod icon_flag_tests {
             .ok()
             .flatten();
         assert_eq!(got, expected, "新线程里必须由抽取函数自己初始化 COM");
+    }
+
+    /// 纯色底 + 中间一个小图案：留白裁掉、图案放大
+    #[test]
+    fn normalize_scales_up_small_logo_on_solid_tile() {
+        let (w, h) = (96usize, 96usize);
+        let mut buf = vec![0u8; w * h * 4];
+        for chunk in buf.as_chunks_mut::<4>().0 {
+            chunk.copy_from_slice(&[0, 0, 0, 255]);
+        }
+        for y in 38..58 {
+            for x in 38..58 {
+                let i = (y * w + x) * 4;
+                buf[i..i + 4].copy_from_slice(&[255, 0, 0, 255]);
+            }
+        }
+        let out = normalize_icon_content(&buf, w, h).expect("纯色底小图案应当被处理");
+        let red = out
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[0] > 200 && p[1] < 60 && p[2] < 60)
+            .count();
+        assert!(red > 400 * 4, "红色块应被放大（原本 400 像素）：{red}");
+        assert_eq!(&out[0..4], &[0, 0, 0, 255], "底色仍应是黑");
+    }
+
+    /// 满铺图案（外圈不是纯色）：原样不动
+    #[test]
+    fn normalize_leaves_full_bleed_icons_alone() {
+        let (w, h) = (64usize, 64usize);
+        let mut buf = vec![0u8; w * h * 4];
+        for (i, chunk) in buf.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let v = (i % 251) as u8;
+            chunk.copy_from_slice(&[v, 255 - v, v / 2, 255]);
+        }
+        assert!(normalize_icon_content(&buf, w, h).is_none());
+    }
+
+    /// 透明底 + 小图案：裁掉透明留白并放大，透明区域保持透明
+    #[test]
+    fn normalize_scales_up_small_logo_on_transparent_background() {
+        let (w, h) = (64usize, 64usize);
+        let mut buf = vec![0u8; w * h * 4];
+        for y in 28..36 {
+            for x in 28..36 {
+                let i = (y * w + x) * 4;
+                buf[i..i + 4].copy_from_slice(&[255, 255, 255, 255]);
+            }
+        }
+        let out = normalize_icon_content(&buf, w, h).expect("透明底小图案应当被处理");
+        let opaque = out.as_chunks::<4>().0.iter().filter(|p| p[3] > 200).count();
+        assert!(opaque > 64 * 4, "白色块应被放大（原本 64 像素）：{opaque}");
+        assert_eq!(out[3], 0, "透明区域应保持透明");
     }
 }
