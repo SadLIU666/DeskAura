@@ -4,9 +4,16 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.32_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.32/DeskAura_0.7.32_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.32_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.32/DeskAura_0.7.32_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.33_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.33/DeskAura_0.7.33_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.33_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.33/DeskAura_0.7.33_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.33 更新内容（搜索支持拼音 + 子文件夹可搜）
+
+- **搜索支持拼音**：全拼表用 Unicode 官方 Unihan 的 `kMandarin` 读音生成（20902 个汉字里 20892 个有读音、410 个音节），前后端各一份。搜索时「原文子串 / 全拼 / 首字母」三种都算命中 —— 打 `芒果`、`mangguo`、`mang`、`mg` 都能搜到；`ü` 兼容输入法习惯打 `v`（`nv` 也能搜到「女装」）
+- **修掉首字母匹配失效**：首字母表里汉字是大写、查询是小写，`includes` 永远不成立，所以之前 `mg` 其实也搜不到
+- **子文件夹可搜**：传送门里的子文件夹本身现在也是命中项（旧版遇到目录只递归、不入结果，搜文件夹名永远「没有匹配结果」），递归深度 3 → 5，素材 / 游戏这类两三层嵌套的目录里的文件也能搜到
+- **已知边界**：「桌面文件」分组只覆盖桌面顶层条目，桌面子文件夹里的文件要靠传送门盒子映射到该目录才会被搜到
 
 ## v0.7.32 更新内容（搜索结果用真实图标）
 
