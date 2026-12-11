@@ -1,5 +1,5 @@
 PackageIdentifier: SadLIU666.DeskAura
-PackageVersion: 0.7.26
+PackageVersion: 0.7.27
 InstallerLocale: zh-CN
 Platform:
 - Windows.Desktop
@@ -12,7 +12,7 @@ InstallModes:
 UpgradeBehavior: install
 Installers:
 - Architecture: x64
-  InstallerUrl: https://github.com/SadLIU666/DeskAura/releases/download/v0.7.26/DeskAura_0.7.26_x64-setup.exe
+  InstallerUrl: https://github.com/SadLIU666/DeskAura/releases/download/v0.7.27/DeskAura_0.7.27_x64-setup.exe
   InstallerSha256: DF607F3095A442778059D5E23BB69635C2C567D187D969FB822540996B0FF2DE
   InstallerSwitches:
     Silent: /S

@@ -4,9 +4,16 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.26_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.26/DeskAura_0.7.26_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.26_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.26/DeskAura_0.7.26_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.27_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.27/DeskAura_0.7.27_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.27_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.27/DeskAura_0.7.27_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.27 更新内容（修复盒子互相重合）
+
+- **收起时不再飞回被占用的原位**：盒子展开时若被防重叠引擎推开，收起会回到展开前的位置——但那个位置在展开期间可能已经被别的盒子占了，飞回去就会两个盒子叠在一起。现在先确认原位空闲，被占就就地收起
+- **展开时多一层空位搜索**：碰撞引擎在夹缝里找不到落点时会退回原位（等于放弃防重叠），现在会再做一次全屏空位搜索，实在没有才允许压住邻居
+- **拖拽松手后统一复查**：贴边定位与网格吸附都是直接算坐标、不走碰撞引擎，松手后会再确认一次，仍有重合就挪到最近的空位
+- **实测验证**：在真实应用里复现「展开被推开 → 别的盒子挪进原位 → 收起」的场景，修复前会重合，修复后不再重合
 
 ## v0.7.26 更新内容（修复高刷屏上的严重掉帧）
 

@@ -362,8 +362,14 @@
       if (box.collapsed) {
         el.style.height = '';
         // 展开时若被碰撞引擎挪了位，收起时回到展开前的原位，布局不会越挪越乱；
-        // 展开期间被手动拖动过的话 preCollapse 已在拖拽结束时作废，就地收起
-        if (box.preCollapse && !box.edgeDock && (box.x !== box.preCollapse.x || box.y !== box.preCollapse.y)) {
+        // 展开期间被手动拖动过的话 preCollapse 已在拖拽结束时作废，就地收起。
+        // 原位必须先确认没被别的盒子占掉：展开期间别人完全可能挪进那块空地，
+        // 不检查就飞回去，收起后两个盒子会直接叠在一起。
+        const pre = box.preCollapse;
+        const preFree = pre && !box.edgeDock &&
+          (box.x !== pre.x || box.y !== pre.y) &&
+          !(boxCollisionEnabled && hasAnyOverlap(getBoxBounds(box, pre.x, pre.y), box.id, BOX_MARGIN));
+        if (preFree) {
           const sx = box.x, sy = box.y;
           box.x = box.preCollapse.x;
           box.y = box.preCollapse.y;
@@ -408,6 +414,17 @@
             box.y = resolved.y;
             el.style.transform = `translate3d(${box.x}px, ${box.y}px, 0)`;
             el.__rect = null;
+          }
+          // 碰撞引擎在夹缝里找不到落点时会退回原位（等于放弃防重叠），
+          // 这里再退一步做全屏空位搜索，实在没有才允许压住邻居。
+          if (hasAnyOverlap(getBoxBounds(box), box.id, BOX_MARGIN)) {
+            const spot = placeRectFree(box.w || 340, h, box.x, box.y, box.id);
+            if (spot) {
+              box.x = spot.x;
+              box.y = spot.y;
+              el.style.transform = `translate3d(${box.x}px, ${box.y}px, 0)`;
+              el.__rect = null;
+            }
           }
         }
         // 液滴展开：从胶囊先压扁再果冻式弹开；若被碰撞推开，滑移与弹跳一次完成
@@ -562,6 +579,21 @@
           } else {
             // 长条盒子保持完整可见：收起后只剩一条窄缝，容易彻底点不到
             showToast(`「${box.title}」已贴住${side === 'left' ? '左' : '右'}边缘；长条盒子不自动收起，可直接拖动`);
+          }
+        }
+
+        // 最后一道保险：网格吸附与贴边定位都是直接算坐标、不走碰撞引擎，
+        // 松手后统一再确认一次，仍有重合就挪到最近的空位。
+        if (boxCollisionEnabled && !box.edgeDock) {
+          const rect = { x: box.x, y: box.y, w: curW, h: curH };
+          if (hasAnyOverlap(rect, box.id, BOX_MARGIN)) {
+            const spot = placeRectFree(curW, curH, box.x, box.y, box.id);
+            if (spot) {
+              box.x = spot.x;
+              box.y = spot.y;
+              el.style.transform = `translate3d(${box.x}px, ${box.y}px, 0)`;
+              el.__rect = null;
+            }
           }
         }
 
