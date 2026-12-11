@@ -150,9 +150,19 @@ pub struct SearchHit {
     pub path: String,
     pub kind: String,
     pub is_dir: bool,
+    /// 图标地址（icon 协议）：和盒子里同一套，前端命令面板直接当 <img> 用，
+    /// 不再退化成 emoji
+    pub icon_data: Option<String>,
 }
 
-fn collect_matches(dir: &Path, q: &str, kind: &str, depth: usize, out: &mut Vec<SearchHit>) {
+fn collect_matches(
+    dir: &Path,
+    q: &str,
+    kind: &str,
+    depth: usize,
+    gen: u64,
+    out: &mut Vec<SearchHit>,
+) {
     if depth == 0 {
         return;
     }
@@ -173,7 +183,7 @@ fn collect_matches(dir: &Path, q: &str, kind: &str, depth: usize, out: &mut Vec<
         }
         let path = entry.path();
         if path.is_dir() {
-            collect_matches(&path, q, kind, depth - 1, out);
+            collect_matches(&path, q, kind, depth - 1, gen, out);
             continue;
         }
         let ext = path
@@ -192,9 +202,11 @@ fn collect_matches(dir: &Path, q: &str, kind: &str, depth: usize, out: &mut Vec<
             name
         };
         if display.to_lowercase().contains(q) {
+            let path_str = path.to_string_lossy().to_string();
             out.push(SearchHit {
                 name: display,
-                path: path.to_string_lossy().to_string(),
+                icon_data: Some(icon_url(&path_str, file_modified(&path), gen)),
+                path: path_str,
                 kind: kind.to_string(),
                 is_dir: false,
             });
@@ -204,11 +216,16 @@ fn collect_matches(dir: &Path, q: &str, kind: &str, depth: usize, out: &mut Vec<
 
 /// 每次按键都会走一遍开始菜单递归遍历，同样不能占着主线程。
 #[tauri::command(async)]
-pub fn search_all(query: String, extra_dirs: Vec<String>) -> Vec<SearchHit> {
+pub fn search_all(
+    query: String,
+    extra_dirs: Vec<String>,
+    state: State<AppState>,
+) -> Vec<SearchHit> {
     let q = query.trim().to_lowercase();
     if q.is_empty() {
         return Vec::new();
     }
+    let gen = state.icon_gen.load(Ordering::Relaxed);
     let mut out: Vec<SearchHit> = Vec::new();
     let mut roots: Vec<(PathBuf, &str, usize)> = Vec::new();
     if let Ok(appdata) = std::env::var("APPDATA") {
@@ -227,11 +244,17 @@ pub fn search_all(query: String, extra_dirs: Vec<String>) -> Vec<SearchHit> {
             4,
         ));
     }
+    // 命中的图标要能走 icon 协议：开始菜单 / 最近使用 / 传送门这些目录
+    // 也得登记成「允许抽图标」的根，否则协议会按安全规则直接回 404
+    let root_dirs: Vec<PathBuf> = roots.iter().map(|(p, _, _)| p.clone()).collect();
+    register_icon_roots(&root_dirs, &state);
     for (root, kind, depth) in roots {
-        collect_matches(&root, &q, kind, depth, &mut out);
+        collect_matches(&root, &q, kind, depth, gen, &mut out);
     }
+    let extra_paths: Vec<PathBuf> = extra_dirs.iter().map(PathBuf::from).collect();
+    register_icon_roots(&extra_paths, &state);
     for dir in extra_dirs {
-        collect_matches(Path::new(&dir), &q, "portal", 3, &mut out);
+        collect_matches(Path::new(&dir), &q, "portal", 3, gen, &mut out);
     }
 
     // 去重（同一程序可能在用户/公共开始菜单各有一份），前缀命中优先，短名优先

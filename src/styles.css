@@ -380,6 +380,7 @@ body.peek-active #peek-backdrop { opacity: 1; pointer-events: auto; }
 .palette-item { display: flex; align-items: center; gap: 9px; padding: 8px 10px; border-radius: 10px; color: rgba(255, 255, 255, 0.86); font-size: 13px; cursor: pointer; }
 .palette-item:hover, .palette-item.active { background: rgba(56, 189, 248, 0.16); color: #fff; }
 .palette-ico { flex: none; width: 20px; text-align: center; font-size: 15px; }
+.palette-ico-img { width: 20px; height: 20px; object-fit: contain; display: block; margin: 0 auto; border-radius: 4px; }
 .palette-main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .palette-hint { flex: none; font-size: 11px; color: rgba(255, 255, 255, 0.36); }
 .palette-empty { padding: 16px 12px; font-size: 12px; color: rgba(255, 255, 255, 0.45); text-align: center; }

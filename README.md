@@ -4,9 +4,14 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.31_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.31/DeskAura_0.7.31_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.31_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.31/DeskAura_0.7.31_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.32_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.32/DeskAura_0.7.32_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.32_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.32/DeskAura_0.7.32_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.32 更新内容（搜索结果用真实图标）
+
+- **命令面板显示真实图标**：搜索结果原先一律用 emoji 当图标（开始菜单应用 🚀、文件 📄、文件夹 📁），搜 QQ 出来是火箭而不是企鹅。现在每条命中都带图标地址（和盒子同一套 icon 协议，按需抽取并落盘缓存），面板优先显示真实图标，抽不出来才退回 emoji；桌面命中也保留图标数据（之前映射时丢掉了）
+- **搜索目录放行图标抽取**：开始菜单 / 最近使用 / 传送门这些目录会登记成「允许抽图标」的根，否则协议会按安全规则回 404
 
 ## v0.7.31 更新内容（图标大小统一）
 

@@ -214,7 +214,19 @@
         if (idx === 0) { row.classList.add('active'); paletteActive = 0; }
         const ico = document.createElement('span');
         ico.className = 'palette-ico';
-        ico.textContent = kind === 'command' ? '⌘' : kind === 'app' ? '🚀' : kind === 'recent' ? '🕘' : (item.is_dir ? '📁' : '📄');
+        const glyph = kind === 'command' ? '⌘' : kind === 'app' ? '🚀' : kind === 'recent' ? '🕘' : (item.is_dir ? '📁' : '📄');
+        if (item.icon_data) {
+          // 和盒子里同一套图标（icon 协议按需抽取），抽不出来才退回 emoji
+          const img = document.createElement('img');
+          img.className = 'palette-ico-img';
+          img.alt = '';
+          img.decoding = 'async';
+          img.addEventListener('error', () => { ico.textContent = glyph; }, { once: true });
+          img.src = item.icon_data;
+          ico.appendChild(img);
+        } else {
+          ico.textContent = glyph;
+        }
         const main = document.createElement('span');
         main.className = 'palette-main';
         main.textContent = item.name;
@@ -272,11 +284,11 @@
       const desktopHits = (typeof desktopItems !== 'undefined' ? desktopItems : [])
         .filter(it => textMatches(it.name, ql))
         .slice(0, 12)
-        .map(it => ({ kind: 'file', name: it.name, path: it.path, is_dir: it.is_dir, sub: '桌面' }));
+        .map(it => ({ kind: 'file', name: it.name, path: it.path, is_dir: it.is_dir, icon_data: it.icon_data, sub: '桌面' }));
       const groups = { app: [], file: desktopHits, portal: [], recent: [] };
       hits.forEach(h => {
         const kind = groups[h.kind] ? h.kind : 'file';
-        groups[kind].push({ kind, name: h.name, path: h.path, is_dir: h.is_dir, sub: PALETTE_GROUP_NAMES[kind] || '' });
+        groups[kind].push({ kind, name: h.name, path: h.path, is_dir: h.is_dir, icon_data: h.icon_data, sub: PALETTE_GROUP_NAMES[kind] || '' });
       });
       renderPalette(groups);
     }, 90);
