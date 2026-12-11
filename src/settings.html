@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
@@ -188,7 +188,7 @@
   /* Apple Liquid Glass Settings Polish (Light & Dark Adaptive, v0.7.6) */
   .card {
     position: relative;
-    transition: background var(--dur-mid) ease, border-color var(--dur-mid) ease, box-shadow var(--dur-mid) ease, transform var(--dur-mid) cubic-bezier(0.32,1.48,0.52,1);
+    transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, transform 0.24s cubic-bezier(0.32,1.48,0.52,1);
   }
   .card:hover {
     border-color: rgba(47, 107, 255, 0.22);
@@ -204,7 +204,7 @@
       border-color: rgba(255,255,255,0.22);
     }
   }
-  .switch .thumb { transition: left var(--dur-mid) cubic-bezier(0.32,1.48,0.52,1); }
+  .switch .thumb { transition: left 0.24s cubic-bezier(0.32,1.48,0.52,1); }
   .tint-preview-dot {
     width: 18px; height: 18px; border-radius: 50%;
     border: 1.5px solid rgba(128,128,128,0.38);
@@ -222,9 +222,6 @@
     .hk-btn.recording { animation: none !important; }
   }
 
-:root { --dur-fast: 0.12s; --dur-mid: 0.2s; --dur-slow: 0.32s; }
-/* 统一键盘焦点描边：只在键盘导航时出现 */
-:focus-visible { outline: 2px solid var(--accent, #38bdf8); outline-offset: 2px; }
 </style>
 </head>
 <body>

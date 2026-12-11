@@ -422,6 +422,24 @@
     if (btn) btn.classList.toggle('active', !!liquidOpts.privacyMode);
   }
 
+  // 高刷检测只用于诊断日志：盒子上已不挂任何常驻动画（见 styles.css 说明），
+  // 不需要再按帧率切换样式，这里仅记录一次，便于以后排查类似问题。
+  function detectRefreshRate() {
+    let frames = 0;
+    const t0 = performance.now();
+    const tick = () => {
+      frames++;
+      const dt = performance.now() - t0;
+      if (dt < 500) { requestAnimationFrame(tick); return; }
+      const hz = Math.round(frames / (dt / 1000));
+      if (invoke) {
+        invoke('log_perf', { msg: `渲染帧率约 ${hz}Hz` }).catch(() => {});
+      }
+    };
+    requestAnimationFrame(tick);
+  }
+  detectRefreshRate();
+
   function applyLiquidOptions(patch = {}) {
     Object.assign(liquidOpts, patch);
     localStorage.setItem('deskaura_wallpaper_tint', liquidOpts.wallpaperTint ? '1' : '0');

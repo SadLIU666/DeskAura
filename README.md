@@ -4,12 +4,14 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.25_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.25/DeskAura_0.7.25_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.25_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.25/DeskAura_0.7.25_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.26_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.26/DeskAura_0.7.26_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.26_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.26/DeskAura_0.7.26_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
 
-## v0.7.25 更新内容（拖拽与展开收起不再掉帧）
+## v0.7.26 更新内容（修复高刷屏上的严重掉帧）
 
+- **移除盒子上的常驻无限动画**：液态流光（`liquidAuraShift`）与贴边呼吸灯（`dockGripPulse`）在 300Hz 屏幕上会让整个合成器周期性停摆（实测每 625ms 有约 465ms 完全不出帧，占 77% 时间），表现就是点开/收起、拖动、缩放全都卡。现改为静态渐变外观，视觉几乎一致但不再漂移
+- **验证结果**：同一台机器（2560×1440@300Hz）实测，空闲 6 秒出帧数从 237 提升到 1792、卡顿次数从 10 次降为 0；真实系统鼠标拖动与点击展开/收起的帧间隔 p99 从 480ms+ 降到 3.6ms
 - **拖拽盒子时关闭毛玻璃**：拖动期间不再每帧重新采样整块背景（与缩放一致），松手后恢复
 - **展开 / 收起动画期间关闭毛玻璃**：动画结束后 380ms 自动恢复
 - **命中区上报限频**：拖拽与动画期间命中区从「每帧全量测量」改为最多每 120ms 一次，减少强制同步布局与穿透切换次数

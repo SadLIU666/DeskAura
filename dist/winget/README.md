@@ -27,20 +27,20 @@ winget install SadLIU666.DeskAura
 
    ```powershell
    wingetcreate update SadLIU666.DeskAura `
-     --version 0.7.25 `
-     --urls https://github.com/SadLIU666/DeskAura/releases/download/v0.7.25/DeskAura_0.7.25_x64-setup.exe `
+     --version 0.7.26 `
+     --urls https://github.com/SadLIU666/DeskAura/releases/download/v0.7.26/DeskAura_0.7.26_x64-setup.exe `
      --submit
    ```
 
    或手动 fork `microsoft/winget-pkgs`，把本目录三个 yaml 放到
-   `manifests/s/SadLIU666/DeskAura/0.7.25/` 下后提交 PR。
+   `manifests/s/SadLIU666/DeskAura/0.7.26/` 下后提交 PR。
 
 3. 等待 `winget-pkgs` 的自动校验（installer 可下载、SHA256 匹配、manifest schema 通过）。
 
 ## 注意
 
 - 版本号、`InstallerUrl`、`InstallerSha256` 每个版本都要更新（SHA256 可用
-  `Get-FileHash .\DeskAura_0.7.25_x64-setup.exe -Algorithm SHA256` 得到）。
+  `Get-FileHash .\DeskAura_0.7.26_x64-setup.exe -Algorithm SHA256` 得到）。
 - 若后续接入代码签名（见 `SIGNING.md`），可在 installer yaml 中追加
   `SignatureSha256` 字段提升可信度。
 - 安装包为 **用户级安装（currentUser）**，无需管理员权限，符合 winget 的 `Scope: user` 声明。

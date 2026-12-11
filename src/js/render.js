@@ -264,11 +264,20 @@
     // 追光高光：矩形只在进入盒子时量一次，盒子被挪动后作废（见 invalidateBoxRects），
     // 不再每帧 getBoundingClientRect —— 那会强制同步布局，鼠标一动就整屏重排
     let glintRaf = false;
+    let glintAt = 0, glintX = -999, glintY = -999;
     el.addEventListener('mouseenter', () => { el.__rect = el.getBoundingClientRect(); });
     el.addEventListener('mousemove', (e) => {
       if (glintRaf || el.classList.contains('dragging')) return;
-      glintRaf = true;
       const cx = e.clientX, cy = e.clientY;
+      // 高刷屏 + 高回报率鼠标每秒能推上百个 mousemove，每改一次 --mx/--my
+      // 都要重绘整个盒子并重新模糊背景。限到约 25Hz、位移不足 3px 直接跳过。
+      const now = performance.now();
+      if (now - glintAt < 40) return;
+      if (Math.abs(cx - glintX) < 3 && Math.abs(cy - glintY) < 3) return;
+      glintAt = now;
+      glintX = cx;
+      glintY = cy;
+      glintRaf = true;
       requestAnimationFrame(() => {
         const r = el.__rect || (el.__rect = el.getBoundingClientRect());
         el.style.setProperty('--mx', `${Math.round(cx - r.left)}px`);
