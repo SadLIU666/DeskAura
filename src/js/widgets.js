@@ -655,9 +655,18 @@
     if (!q) return true;
     const lower = (text || '').toLowerCase();
     if (lower.includes(q)) return true;
-    if (/^[a-z]+$/.test(q) && typeof window.daInitials === 'function') {
-      const initials = window.daInitials(text || '').replace(/\s+/g, '');
-      if (initials.includes(q)) return true;
+    if (/^[a-z]+$/.test(q)) {
+      if (typeof window.daInitials === 'function') {
+        // 首字母表里汉字是大写、查询是小写，不折成小写就永远匹配不上（之前 mg 搜不到就是这个原因）
+        const initials = window.daInitials(text || '').replace(/\s+/g, '').toLowerCase();
+        if (initials.includes(q)) return true;
+      }
+      // 全拼：打 mangguo 也能搜到芒果（ü 在表里记作 u，输入法习惯打 v，这里折一次）
+      if (typeof window.daPinyin === 'function') {
+        const py = window.daPinyin(text || '').replace(/\s+/g, '');
+        if (py.includes(q)) return true;
+        if (q.includes('v') && py.includes(q.replace(/v/g, 'u'))) return true;
+      }
     }
     return false;
   }

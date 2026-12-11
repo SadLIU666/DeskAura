@@ -10,6 +10,7 @@ mod icons;
 mod models;
 mod mouse_hook;
 mod organizer;
+mod pinyin;
 mod shortcut;
 mod single_instance;
 mod uri_schemes;

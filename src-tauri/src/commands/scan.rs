@@ -183,6 +183,18 @@ fn collect_matches(
         }
         let path = entry.path();
         if path.is_dir() {
+            // 传送门里的子文件夹本身也要能搜到：旧版只递归、不入结果，
+            // 于是搜文件夹名永远「没有匹配结果」，只能搜到里面的文件
+            if kind == "portal" && crate::pinyin::matches(&name, q) {
+                let path_str = path.to_string_lossy().to_string();
+                out.push(SearchHit {
+                    name: name.clone(),
+                    icon_data: Some(icon_url(&path_str, file_modified(&path), gen)),
+                    path: path_str,
+                    kind: kind.to_string(),
+                    is_dir: true,
+                });
+            }
             collect_matches(&path, q, kind, depth - 1, gen, out);
             continue;
         }
@@ -201,7 +213,8 @@ fn collect_matches(
         } else {
             name
         };
-        if display.to_lowercase().contains(q) {
+        // 原文子串 / 全拼 / 首字母都算命中：打「芒果」「mangguo」「mg」都能搜到
+        if crate::pinyin::matches(&display, q) {
             let path_str = path.to_string_lossy().to_string();
             out.push(SearchHit {
                 name: display,
@@ -254,7 +267,8 @@ pub fn search_all(
     let extra_paths: Vec<PathBuf> = extra_dirs.iter().map(PathBuf::from).collect();
     register_icon_roots(&extra_paths, &state);
     for dir in extra_dirs {
-        collect_matches(Path::new(&dir), &q, "portal", 3, gen, &mut out);
+        // 传送门里的子文件夹要往下多走几层：素材 / 游戏这类目录常有两三层嵌套
+        collect_matches(Path::new(&dir), &q, "portal", 5, gen, &mut out);
     }
 
     // 去重（同一程序可能在用户/公共开始菜单各有一份），前缀命中优先，短名优先
@@ -269,4 +283,47 @@ pub fn search_all(
     });
     out.truncate(60);
     out
+}
+
+#[cfg(test)]
+mod search_tests {
+    use super::*;
+
+    fn tree() -> PathBuf {
+        let root = std::env::temp_dir().join("deskaura_search_test");
+        let _ = fs::remove_dir_all(&root);
+        let sub = root.join("小福星壁纸长成");
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(sub.join("壁纸1.png"), b"x").unwrap();
+        fs::write(root.join("顶层.txt"), b"x").unwrap();
+        root
+    }
+
+    #[test]
+    fn finds_files_and_folders_in_subfolders() {
+        let root = tree();
+
+        let mut out = Vec::new();
+        collect_matches(&root, "壁纸", "portal", 5, 0, &mut out);
+        assert!(
+            out.iter().any(|h| h.name == "壁纸1.png" && !h.is_dir),
+            "子文件夹里的文件应当能搜到"
+        );
+
+        let mut out2 = Vec::new();
+        collect_matches(&root, "小福星", "portal", 5, 0, &mut out2);
+        assert!(
+            out2.iter().any(|h| h.name == "小福星壁纸长成" && h.is_dir),
+            "子文件夹本身应当能搜到"
+        );
+
+        let mut out3 = Vec::new();
+        collect_matches(&root, "xiaofuxing", "portal", 5, 0, &mut out3);
+        assert!(
+            out3.iter().any(|h| h.name == "小福星壁纸长成"),
+            "全拼应当能搜到子文件夹"
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
 }
