@@ -99,6 +99,60 @@
     document.querySelectorAll('.fence-box').forEach(n => { n.__rect = null; });
   }
 
+  // —— 图标按需加载 ——
+  // 图标本体走 icon:// 协议（后端磁盘缓存直出，不再是 base64 字符串）。
+  // 离屏卡片先不请求：盒子收起、滚出视口的图标不占请求与解码，首屏只等看得见的那几十个。
+  let iconObserver = null;
+
+  function ensureIconObserver() {
+    if (iconObserver) return iconObserver;
+    if (typeof IntersectionObserver === 'undefined') return null;
+    iconObserver = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (!entry.isIntersecting) return;
+        const card = entry.target;
+        iconObserver.unobserve(card);
+        applyPendingIcon(card);
+      });
+    }, { rootMargin: '160px 0px' });
+    return iconObserver;
+  }
+
+  function applyPendingIcon(card) {
+    const img = card.__iconEl;
+    const src = card.__pendingIconSrc;
+    if (!img || !src) return;
+    card.__pendingIconSrc = '';
+    card.__iconSrc = src;
+    img.src = src;
+  }
+
+  function queueIconLoad(card, src) {
+    card.__pendingIconSrc = src;
+    const observer = ensureIconObserver();
+    // 没有 IntersectionObserver（极老内核）就立刻加载，功能不能因此少一半
+    if (!observer) { applyPendingIcon(card); return; }
+    observer.observe(card);
+  }
+
+  function releaseIconCard(card) {
+    if (iconObserver) iconObserver.unobserve(card);
+    card.__pendingIconSrc = '';
+  }
+
+  // 抽不出图标（文件已删 / shell 给不出）：退回兜底字符，别留一个破图。
+  // 记下失败的地址，patchIconCard 就不会再为同一个地址重建 <img> 反复重试
+  function onIconLoadError(card) {
+    const item = card.__item;
+    if (!item) return;
+    card.__iconFailed = card.__iconSrc || card.__pendingIconSrc || '';
+    card.__iconEl = null;
+    card.__iconSrc = '';
+    card.__pendingIconSrc = '';
+    // 重新打一次补丁：模式不匹配会换成兜底字符节点，尺寸仍由 patchIconCard 统一写
+    patchIconCard(card, item, card.__box, card.__list, card.__iconSize);
+  }
+
   // ================= 图标卡 =================
   function createIconCard() {
     const card = document.createElement('div');
@@ -187,6 +241,7 @@
     card.__item = item;
     card.__box = box;
     card.__list = list;
+    card.__iconSize = iconSize;
 
     const selected = selectedPaths.has(item.path);
     if (card.classList.contains('selected') !== selected) card.classList.toggle('selected', selected);
@@ -198,9 +253,10 @@
     if (card.dataset.isDir !== isDir) card.dataset.isDir = isDir;
     if (card.dataset.boxId !== box.id) card.dataset.boxId = box.id;
 
-    // 图标：有 base64 用 <img>，否则用兜底字符；只有类型变了才重建子节点
-    // 超大的 data URL 一律当没有图标处理：整张原图既撑爆 JS 堆又拖慢解码
-    const wantImg = !!item.icon_data && item.icon_data.length <= MAX_ICON_BYTES;
+    // 图标：有地址用 <img>，否则用兜底字符；只有类型变了才重建子节点。
+    // 地址是 icon:// 协议，src 等进了视口才赋值（见 queueIconLoad）；
+    // 加载失败过的地址不再重试，直接用兜底字符
+    const wantImg = !!item.icon_data && card.__iconFailed !== item.icon_data;
     let iconEl = card.firstElementChild;
     const modeOk = !!iconEl
       && (wantImg ? iconEl.classList.contains('icon-img') : iconEl.classList.contains('icon-glyph'));
@@ -209,21 +265,23 @@
       next.className = wantImg ? 'icon-img' : 'icon-glyph';
       if (wantImg) {
         next.alt = '';
-        // 异步解码：几十个 base64 图标同时上屏时不阻塞主线程的首次绘制
+        // 异步解码：几十个图标同时上屏时不阻塞主线程的首次绘制
         next.decoding = 'async';
-        next.src = item.icon_data;
-        card.__iconSrc = item.icon_data;
+        next.addEventListener('error', () => onIconLoadError(card));
+        card.__iconEl = next;
+        queueIconLoad(card, item.icon_data);
       } else {
         next.textContent = getFallbackGlyph(item);
         card.__iconSrc = '';
+        card.__iconEl = null;
+        releaseIconCard(card);
       }
       if (iconEl) card.replaceChild(next, iconEl);
       else card.appendChild(next);
       iconEl = next;
     } else if (wantImg) {
-      if (card.__iconSrc !== item.icon_data) {
-        iconEl.src = item.icon_data;
-        card.__iconSrc = item.icon_data;
+      if (card.__iconSrc !== item.icon_data && card.__pendingIconSrc !== item.icon_data) {
+        queueIconLoad(card, item.icon_data);
       }
     } else {
       const glyph = getFallbackGlyph(item);
@@ -941,7 +999,7 @@
             body.insertBefore(card, cursor);
           }
         });
-        prevCards.forEach(card => card.remove());
+        prevCards.forEach(card => { releaseIconCard(card); card.remove(); });
         el.__cards = nextCards;
       }
 

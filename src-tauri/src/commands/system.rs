@@ -5,12 +5,11 @@ use crate::desktop::{persist_icons_hidden_flag, set_native_desktop_icons_visible
 use crate::icons::extract_wallpaper_tint;
 use crate::models::{AppState, WallpaperTint};
 use crate::organizer::{desktop_scan_paths, ensure_bundle_folder};
-use base64::{engine::general_purpose::STANDARD, Engine as _};
 use notify::{RecursiveMode, Watcher};
 use std::collections::HashSet;
 use std::fs;
 use std::os::windows::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::State;
 
 #[tauri::command]
@@ -166,38 +165,8 @@ pub fn get_wallpaper_tint() -> Option<WallpaperTint> {
     extract_wallpaper_tint()
 }
 
-/// 读取剪贴板图片缓存目录内的 PNG，返回**缩略图** data URL（前端只显示 ~110px）。
-/// 路径校验：只允许 clip_images 目录，防止被当作任意文件读取。
-/// 截图动辄几 MB，读盘 + 解码 + 缩放 + base64 都放线程池。
-///
-/// 旧版直接把整张原图编码成 data URL 返回：实测一张 2720×1530 的截图就有 11MB，
-/// 剪贴板里攒二十多张就是 160MB 字符串堆在页面里 —— V8 每次完整 GC 都要整页冻结 0.6 秒。
-#[tauri::command(async)]
-pub fn read_clip_image_base64(path: String) -> Result<String, String> {
-    let base = dirs::config_dir()
-        .ok_or("无法获取配置目录")?
-        .join("DeskAura")
-        .join("clip_images");
-    let canonical = PathBuf::from(&path)
-        .canonicalize()
-        .map_err(|_| "图片不存在或已被清理".to_string())?;
-    let base_canonical = base.canonicalize().map_err(|e| e.to_string())?;
-    if !canonical.starts_with(&base_canonical) {
-        return Err("路径不在剪贴板图片缓存目录内".into());
-    }
-    let bytes = fs::read(&canonical).map_err(|e| e.to_string())?;
-    match make_clip_thumbnail(&bytes) {
-        Some(png) => Ok(format!("data:image/png;base64,{}", STANDARD.encode(png))),
-        // 解码失败：只有本来就小的图才原样返回，大的宁可报错也不把 MB 级字符串塞给页面
-        None if bytes.len() <= 512 * 1024 => {
-            Ok(format!("data:image/png;base64,{}", STANDARD.encode(bytes)))
-        }
-        None => Err("图片无法解码".into()),
-    }
-}
-
 /// 缩略图最长边：前端显示约 110px，256 在高分屏上依然清晰
-const CLIP_THUMB_MAX: u32 = 256;
+pub(crate) const CLIP_THUMB_MAX: u32 = 256;
 
 fn encode_rgba_png(rgba: &[u8], w: u32, h: u32) -> Option<Vec<u8>> {
     let mut out = Vec::new();
@@ -213,7 +182,7 @@ fn encode_rgba_png(rgba: &[u8], w: u32, h: u32) -> Option<Vec<u8>> {
 }
 
 /// PNG → 统一 RGBA → 等比缩到 CLIP_THUMB_MAX 以内（面积平均，不是最近邻，缩略图不发虚）
-fn make_clip_thumbnail(png_bytes: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn make_clip_thumbnail(png_bytes: &[u8]) -> Option<Vec<u8>> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(png_bytes));
     decoder.set_transformations(png::Transformations::EXPAND);
     let mut reader = decoder.read_info().ok()?;
@@ -333,42 +302,86 @@ mod clip_thumb_tests {
     }
 }
 
-fn app_state_file_path() -> PathBuf {
+fn state_dir() -> PathBuf {
     let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
     let dir = base.join("DeskAura");
     let _ = fs::create_dir_all(&dir);
-    dir.join("state.json")
+    dir
 }
 
-/// 原子写入应用状态（.tmp 写入 -> 旧文件备份至 .bak -> 原子替换 state.json），防止掉电或异常退出写坏配置
-#[tauri::command(async)]
-pub fn save_app_state_atomic(json_str: String) -> Result<(), String> {
-    serde_json::from_str::<serde_json::Value>(&json_str)
+/// 布局与外观（盒子 / 手动归类 / 视口 / 液态选项）：小而常改
+fn app_state_file_path() -> PathBuf {
+    state_dir().join("state.json")
+}
+
+/// 功能格子数据（剪贴板历史 / 待办 / 随记）：体量最大、最少改动。
+/// 拆出去之后拖个盒子不必把几 MB 的剪贴板历史重写一遍
+fn widgets_state_file_path() -> PathBuf {
+    state_dir().join("widgets.json")
+}
+
+/// 原子写入（.tmp 写入 -> 旧文件备份至 .bak -> 原子替换），防止掉电或异常退出写坏配置
+fn atomic_write(path: &Path, json_str: &str) -> Result<(), String> {
+    serde_json::from_str::<serde_json::Value>(json_str)
         .map_err(|e| format!("无效的状态 JSON: {e}"))?;
-    let path = app_state_file_path();
     let tmp = path.with_extension("json.tmp");
     let bak = path.with_extension("json.bak");
     fs::write(&tmp, json_str.as_bytes()).map_err(|e| e.to_string())?;
     if path.exists() {
-        let _ = fs::copy(&path, &bak);
+        let _ = fs::copy(path, &bak);
     }
-    if fs::rename(&tmp, &path).is_err() {
-        let _ = fs::remove_file(&path);
-        fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+    if fs::rename(&tmp, path).is_err() {
+        let _ = fs::remove_file(path);
+        fs::rename(&tmp, path).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
 
-/// 读取原子状态文件；主文件缺失或损坏时自动回退至 .bak 备份
-#[tauri::command(async)]
-pub fn load_app_state_atomic() -> Option<String> {
-    let path = app_state_file_path();
-    for cand in [path.clone(), path.with_extension("json.bak")] {
+/// 读一个状态文件；主文件缺失或损坏时自动回退至 .bak 备份
+fn read_state_file(path: &Path) -> Option<serde_json::Value> {
+    for cand in [path.to_path_buf(), path.with_extension("json.bak")] {
         if let Ok(raw) = fs::read_to_string(&cand) {
-            if serde_json::from_str::<serde_json::Value>(&raw).is_ok() {
-                return Some(raw);
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) {
+                return Some(v);
             }
         }
     }
     None
+}
+
+#[tauri::command(async)]
+pub fn save_app_state_atomic(json_str: String) -> Result<(), String> {
+    atomic_write(&app_state_file_path(), &json_str)
+}
+
+#[tauri::command(async)]
+pub fn save_widgets_state_atomic(json_str: String) -> Result<(), String> {
+    atomic_write(&widgets_state_file_path(), &json_str)
+}
+
+/// 读布局 + 功能格子两份状态，合并成一个对象给前端做恢复。
+/// 旧版只有一个 state.json（含全部字段）：第一次读取时把格子数据迁到 widgets.json，
+/// 否则之后第一次保存布局（payload 里已经没有格子字段）会把旧数据冲掉
+#[tauri::command(async)]
+pub fn load_app_state_atomic() -> Option<String> {
+    let mut state = read_state_file(&app_state_file_path())?;
+    if let Some(widgets) = read_state_file(&widgets_state_file_path()) {
+        if let (Some(obj), Some(w)) = (state.as_object_mut(), widgets.as_object()) {
+            for (k, v) in w {
+                obj.insert(k.clone(), v.clone());
+            }
+        }
+    } else if let Some(obj) = state.as_object() {
+        let legacy: serde_json::Map<String, serde_json::Value> =
+            ["clipboardHistory", "todoList", "noteData"]
+                .iter()
+                .filter_map(|k| obj.get(*k).map(|v| (k.to_string(), v.clone())))
+                .collect();
+        if !legacy.is_empty() {
+            if let Ok(json) = serde_json::to_string(&serde_json::Value::Object(legacy)) {
+                let _ = atomic_write(&widgets_state_file_path(), &json);
+            }
+        }
+    }
+    serde_json::to_string(&state).ok()
 }

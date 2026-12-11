@@ -1,6 +1,5 @@
 use notify::RecommendedWatcher;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex};
@@ -12,10 +11,9 @@ pub struct DesktopItem {
     pub ext: String,
     pub is_dir: bool,
     pub modified: u64,
+    /// 图标地址（icon:// 自定义协议）。图标本体由后端按需读盘 / 抽取并落盘缓存，
+    /// 页面里只留一个短字符串 —— 旧版把 base64 塞进来，几十张原图就是 150MB 的 JS 堆
     pub icon_data: Option<String>,
-    /// 前端已经持有该路径同一修改时间的图标：此时 icon_data 为空，前端用本地缓存补齐，
-    /// 避免桌面上任何一个文件变动就把全部 base64 图标重发一遍（几 MB 的 IPC）
-    pub icon_unchanged: bool,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -24,13 +22,6 @@ pub struct HitRect {
     pub y: f64,
     pub width: f64,
     pub height: f64,
-}
-
-#[derive(Serialize, Deserialize, Clone)]
-pub struct IconCacheEntry {
-    pub data: String,
-    pub touched: u64,
-    pub modified: u64,
 }
 
 #[derive(Serialize)]
@@ -52,9 +43,13 @@ pub struct AppState {
     pub rects: Arc<Mutex<Vec<HitRect>>>,
     pub is_interacting: Arc<AtomicBool>,
     pub is_peeking: Arc<AtomicBool>,
-    pub icon_cache: Mutex<HashMap<String, IconCacheEntry>>,
-    pub cache_file: PathBuf,
-    pub cache_seq: AtomicU64,
+    /// 允许通过 icon:// 协议抽图标的目录：只有扫过的目录才放行，
+    /// 否则前端能拿任意路径来探测文件是否存在
+    pub allowed_icon_roots: Mutex<Vec<PathBuf>>,
+    /// shell 图标提取串行化：并发请求同时抽图标会互相抢 COM 与内存
+    pub icon_extract_lock: Mutex<()>,
+    /// 图标地址的「代」：点「清理图标缓存」时 +1，地址跟着变，浏览器才会丢掉旧图重新请求
+    pub icon_gen: AtomicU64,
     pub watcher: Mutex<Option<RecommendedWatcher>>,
     pub watched_paths: Mutex<Vec<PathBuf>>,
     pub desktop_icons_hidden: Arc<AtomicBool>,

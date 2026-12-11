@@ -10,11 +10,11 @@
     let scanMs = 0, itemCount = 0, iconCount = 0, unchanged = false;
     if (invoke) {
       const tScan = performance.now();
-      const res = await invoke('get_desktop_items', { knownSignature: lastDesktopSignature, knownIcons: knownIconMap() });
+      const res = await invoke('get_desktop_items', { knownSignature: lastDesktopSignature });
       scanMs = Math.round(performance.now() - tScan);
       if (res && typeof res === 'object' && !Array.isArray(res) && 'items' in res) {
         if (!res.unchanged) {
-          desktopItems = mergeDesktopItems(res.items);
+          desktopItems = res.items;
           lastDesktopSignature = res.signature;
         }
         // 未变化时复用内存中的桌面条目，跳过图标数据 IPC 传输
@@ -34,12 +34,7 @@
           const activeDir = getActivePortalDir(b);
           portalDirs.push(activeDir);
           const portalItems = await invoke('get_folder_items', { folderPath: activeDir });
-          // 传送门目录里常有照片：超大图标（整张原图）直接丢掉，别让它撑爆 JS 堆
-          portalCache[b.id] = Array.isArray(portalItems)
-            ? portalItems.map(it => (it && it.icon_data && it.icon_data.length > MAX_ICON_BYTES
-              ? { ...it, icon_data: null }
-              : it))
-            : portalItems;
+          portalCache[b.id] = portalItems;
         }
       }
       await invoke('watch_directories', { extraDirs: portalDirs });
@@ -58,63 +53,13 @@
     }
   }
 
-  // 桌面扫描签名缓存（增量：签名未变则不重复传输图标数据）
+  // 桌面扫描签名缓存（增量：签名未变则后端直接回 unchanged，不重传条目）
   let lastDesktopSignature = null;
 
-  // 图标增量：后端只回传变动项的 base64，未变项带 icon_unchanged 标记，
-  // 这里用本地缓存补齐 —— 桌面动一个文件不再重发几 MB 的图标数据
-  const desktopIconCache = new Map();
-  // 图标缓存上限：Map 保持插入顺序，先删再设 = 刷新成最新；超限时从队首淘汰最久未用的，
-  // 避免长时间运行、频繁换图标时内存只增不减。
-  const ICON_CACHE_MAX = 2000;
-
-  function rememberIcon(path, modified, data) {
-    // 超大图标（整张原图）不进缓存：留在内存里只会让 V8 的完整 GC 变成 0.6 秒的整页冻结
-    if (!data || data.length > MAX_ICON_BYTES) return;
-    desktopIconCache.delete(path);
-    desktopIconCache.set(path, { modified, data });
-    while (desktopIconCache.size > ICON_CACHE_MAX) {
-      const oldest = desktopIconCache.keys().next().value;
-      desktopIconCache.delete(oldest);
-    }
-  }
-
-  function knownIconMap() {
-    const out = {};
-    desktopItems.forEach(it => {
-      if (it && it.path && it.icon_data) out[it.path] = it.modified || 0;
-    });
-    return out;
-  }
-
-  function mergeDesktopItems(incoming) {
-    const prevByPath = new Map(desktopItems.map(i => [i.path, i]));
-    const merged = incoming.map(item => {
-      const modified = item.modified || 0;
-      if (item.icon_data) {
-        if (item.icon_data.length > MAX_ICON_BYTES) return { ...item, icon_data: null };
-        rememberIcon(item.path, modified, item.icon_data);
-        return item;
-      }
-      if (!item.icon_unchanged) return item;
-      const hit = desktopIconCache.get(item.path);
-      if (hit && hit.data && hit.modified === modified) return { ...item, icon_data: hit.data };
-      const prev = prevByPath.get(item.path);
-      if (prev && prev.icon_data && (prev.modified || 0) === modified) {
-        rememberIcon(item.path, modified, prev.icon_data);
-        return { ...item, icon_data: prev.icon_data };
-      }
-      return item;
-    });
-    const alive = new Set(merged.map(i => i.path));
-    Array.from(desktopIconCache.keys()).forEach(k => { if (!alive.has(k)) desktopIconCache.delete(k); });
-    return merged;
-  }
-
-  // 「清理图标缓存并刷新」必须连前端缓存一起清，否则后端以为图标没变不再重发
+  // 「清理图标缓存并刷新」：后端已把地址的代 +1 并清空磁盘缓存，
+  // 这里只要清掉签名，逼下一次扫描给出新地址
   function resetDesktopScanCache() {
     lastDesktopSignature = null;
-    desktopIconCache.clear();
   }
 
   // ===== 拖拽入盒：从资源管理器 / 浏览器把文件拖到盒子 =====

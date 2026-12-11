@@ -116,13 +116,66 @@ fn cleanup_clip_images(dir: &PathBuf) {
             Some((e.path(), meta.modified().ok()?))
         })
         .collect();
-    if files.len() <= CLIP_IMAGE_KEEP {
-        return;
-    }
     files.sort_by_key(|a| std::cmp::Reverse(a.1));
     for (path, _) in files.iter().skip(CLIP_IMAGE_KEEP) {
         let _ = fs::remove_file(path);
     }
+
+    // 缩略图跟着原图走：原图被删掉的缩略图一并清理，不留孤儿
+    if let Some(thumbs) = thumbs_dir() {
+        if let Ok(list) = fs::read_dir(&thumbs) {
+            for entry in list.flatten() {
+                let keep = entry
+                    .path()
+                    .file_name()
+                    .map(|n| dir.join(n).exists())
+                    .unwrap_or(false);
+                if !keep {
+                    let _ = fs::remove_file(entry.path());
+                }
+            }
+        }
+    }
+}
+
+/// 缩略图缓存目录（clip_images/thumbs）：一次生成、长期复用，
+/// 之后读缩略图只是读一个几十 KB 的小文件，不必再解码 + 缩放整张截图
+fn thumbs_dir() -> Option<PathBuf> {
+    let dir = clip_images_dir()?.join("thumbs");
+    fs::create_dir_all(&dir).ok()?;
+    Some(dir)
+}
+
+/// 文件名白名单：只放行我们自己写出的 clip_<时间戳>.png 形态，
+/// 防止前端用 ../ 之类的名字去读目录外的文件
+fn clip_image_name_ok(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 128
+        && name.ends_with(".png")
+        && !name.contains("..")
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.')
+}
+
+/// 给出剪贴板图片的缩略图 PNG（clipimg:// 协议用）：
+/// 磁盘缓存命中直接返回，否则读原图缩到 256px、落盘后再返回
+pub fn serve_clip_thumb(name: &str) -> Option<Vec<u8>> {
+    if !clip_image_name_ok(name) {
+        return None;
+    }
+    let dir = clip_images_dir()?;
+    let thumb = thumbs_dir()?.join(name);
+    if let Ok(bytes) = fs::read(&thumb) {
+        return Some(bytes);
+    }
+    let bytes = fs::read(dir.join(name)).ok()?;
+    let png = crate::commands::make_clip_thumbnail(&bytes)?;
+    let tmp = thumb.with_extension("png.tmp");
+    if fs::write(&tmp, &png).is_ok() {
+        let _ = fs::rename(&tmp, &thumb);
+    }
+    Some(png)
 }
 
 /// 把 RGBA 像素编码为 PNG

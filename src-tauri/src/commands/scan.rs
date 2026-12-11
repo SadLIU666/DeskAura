@@ -1,14 +1,13 @@
-//! 桌面 / 目录扫描、图标缓存查询。
+//! 桌面 / 目录扫描、图标地址生成。
 
-use crate::icons::{extract_native_icon, save_disk_cache_async};
-use crate::models::{AppState, DesktopItem, IconCacheEntry};
+use crate::icons::icon_url;
+use crate::models::{AppState, DesktopItem};
 use crate::organizer::desktop_scan_paths;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::time::UNIX_EPOCH;
 use tauri::State;
-use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 
 fn file_modified(path: &Path) -> u64 {
     fs::metadata(path)
@@ -19,28 +18,33 @@ fn file_modified(path: &Path) -> u64 {
         .unwrap_or(0)
 }
 
+/// 「清理图标缓存」：删掉磁盘上的图标 PNG 缓存，并把地址的代 +1 ——
+/// 地址变了，浏览器才会丢掉旧图重新请求
 #[tauri::command]
 pub fn clear_icon_cache(state: State<AppState>) {
-    if let Ok(mut cache) = state.icon_cache.lock() {
-        cache.clear();
-        let _ = fs::remove_file(&state.cache_file);
+    state.icon_gen.fetch_add(1, Ordering::Relaxed);
+    crate::icons::clear_icon_cache_dir();
+}
+
+/// 登记允许抽图标的目录：icon:// 协议只放行扫过的目录
+fn register_icon_roots(dirs: &[PathBuf], state: &State<AppState>) {
+    let Ok(mut roots) = state.allowed_icon_roots.lock() else {
+        return;
+    };
+    for dir in dirs {
+        let canon = dir.canonicalize().unwrap_or_else(|_| dir.clone());
+        if !roots.contains(&canon) {
+            roots.push(canon);
+        }
     }
 }
 
 fn scan_directories(dirs_to_scan: Vec<PathBuf>, state: &State<AppState>) -> Vec<DesktopItem> {
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-    }
+    register_icon_roots(&dirs_to_scan, state);
 
-    // Phase 1: 收集目录条目（不持锁）
-    struct ScanEntry {
-        path_str: String,
-        display_name: String,
-        ext: String,
-        is_dir: bool,
-        modified: u64,
-    }
-    let mut entries: Vec<ScanEntry> = Vec::new();
+    // 只枚举目录 + 生成图标地址：图标本体不在这里抽，
+    // 由 icon:// 协议在页面真正请求时按需读缓存 / 抽取（离屏图标根本不请求）
+    let mut items = Vec::new();
     for dir in dirs_to_scan {
         if let Ok(entries_iter) = fs::read_dir(dir) {
             for entry in entries_iter.flatten() {
@@ -74,91 +78,24 @@ fn scan_directories(dirs_to_scan: Vec<PathBuf>, state: &State<AppState>) -> Vec<
                     name
                 };
 
-                entries.push(ScanEntry {
-                    path_str: path.to_string_lossy().to_string(),
-                    display_name,
+                let path_str = path.to_string_lossy().to_string();
+                let modified = file_modified(&path);
+                items.push(DesktopItem {
+                    name: display_name,
+                    icon_data: Some(icon_url(
+                        &path_str,
+                        modified,
+                        state.icon_gen.load(Ordering::Relaxed),
+                    )),
+                    path: path_str,
                     ext,
                     is_dir: path.is_dir(),
-                    modified: file_modified(&path),
+                    modified,
                 });
             }
         }
     }
-
-    // Phase 2: 短锁内完成缓存快照查询，避免图标提取期间长时间持锁
-    let mut icons: Vec<Option<String>> = Vec::with_capacity(entries.len());
-    let mut to_extract: Vec<usize> = Vec::new();
-    if let Ok(mut cache) = state.icon_cache.lock() {
-        for (i, e) in entries.iter().enumerate() {
-            let mut hit = None;
-            if e.modified > 0 {
-                let mut stale = false;
-                if let Some(cached) = cache.get_mut(&e.path_str) {
-                    if cached.modified == e.modified {
-                        hit = Some(cached.data.clone());
-                        // 命中也要刷新 touched：落盘裁剪按 touched 排序、启动时按 touched 做过期淘汰，
-                        // 只在重新抽取时更新会让天天在用的图标反而先被踢掉，下次又得重抽一遍
-                        cached.touched = state.cache_seq.fetch_add(1, Ordering::Relaxed);
-                    } else {
-                        stale = true;
-                    }
-                }
-                if stale {
-                    cache.remove(&e.path_str);
-                }
-            }
-            if hit.is_some() {
-                icons.push(hit);
-            } else {
-                icons.push(None);
-                to_extract.push(i);
-            }
-        }
-    } else {
-        icons.resize(entries.len(), None);
-        to_extract.extend(0..entries.len());
-    }
-
-    // Phase 3: 锁外提取缺失图标（慢操作）
-    let mut newly_extracted: Vec<(usize, String)> = Vec::new();
-    for &i in &to_extract {
-        let path = PathBuf::from(&entries[i].path_str);
-        if let Some(data) = extract_native_icon(&path) {
-            newly_extracted.push((i, data));
-        }
-    }
-
-    // Phase 4: 短锁写回缓存 + 异步落盘
-    if !newly_extracted.is_empty() {
-        if let Ok(mut cache) = state.icon_cache.lock() {
-            for (i, data) in &newly_extracted {
-                icons[*i] = Some(data.clone());
-                cache.insert(
-                    entries[*i].path_str.clone(),
-                    IconCacheEntry {
-                        data: data.clone(),
-                        touched: state.cache_seq.fetch_add(1, Ordering::Relaxed),
-                        modified: entries[*i].modified,
-                    },
-                );
-            }
-            save_disk_cache_async(state.cache_file.clone(), &cache);
-        }
-    }
-
-    entries
-        .into_iter()
-        .zip(icons)
-        .map(|(e, icon_data)| DesktopItem {
-            name: e.display_name,
-            path: e.path_str,
-            ext: e.ext,
-            is_dir: e.is_dir,
-            modified: e.modified,
-            icon_data,
-            icon_unchanged: false,
-        })
-        .collect()
+    items
 }
 
 fn scan_signature(items: &[DesktopItem]) -> String {
@@ -173,11 +110,11 @@ fn scan_signature(items: &[DesktopItem]) -> String {
     format!("{:x}", h.finish())
 }
 
-/// 扫盘 + 抽图标是重活：同步命令会跑在主线程上，期间托盘菜单、两个窗口的 IPC 全部卡住。
+/// 扫盘是 IO 活：同步命令会跑在主线程上，期间托盘菜单、两个窗口的 IPC 全部卡住。
+/// 图标不在这里抽 —— 页面拿到地址后按需向 icon:// 协议要，离屏图标根本不请求
 #[tauri::command(async)]
 pub fn get_desktop_items(
     known_signature: Option<String>,
-    known_icons: Option<std::collections::HashMap<String, u64>>,
     state: State<AppState>,
 ) -> crate::models::ScanResult {
     let mut items = scan_directories(desktop_scan_paths(), &state);
@@ -190,16 +127,6 @@ pub fn get_desktop_items(
             signature: sig,
             unchanged: true,
         };
-    }
-    // 图标增量：前端已经持有（路径 + 修改时间）都没变的图标时，只发标记不发 base64。
-    // 桌面动一个文件就重发全部图标是几 MB 的 IPC，也是每次 fs-changed 卡一下的元凶。
-    if let Some(known) = known_icons.as_ref() {
-        for it in items.iter_mut() {
-            if it.icon_data.is_some() && known.get(&it.path).copied() == Some(it.modified) {
-                it.icon_data = None;
-                it.icon_unchanged = true;
-            }
-        }
     }
     crate::models::ScanResult {
         items,

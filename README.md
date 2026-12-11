@@ -4,9 +4,18 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.28_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.28/DeskAura_0.7.28_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.28_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.28/DeskAura_0.7.28_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.29_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.29/DeskAura_0.7.29_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.29_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.29/DeskAura_0.7.29_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.29 更新内容（图标彻底移出 JS 堆 + 状态拆分 + CSP 收紧）
+
+- **图标改走自定义协议**：图标以 PNG 落盘缓存，页面只拿一个短地址，图标本体由 WebView2 按需向后端取并缓存。旧版 base64 JSON 缓存整套移除，磁盘缓存按 30 天 / 2000 个文件自动清理；「清理图标缓存」会让地址换代，浏览器不会拿旧图顶替
+- **首屏不再等全量图标**：扫描只枚举并发地址，图标在页面真正请求时才抽取；离屏和收起的盒子完全不请求（视口外 160px 预载），加载失败自动退回兜底字符
+- **剪贴板缩略图落盘复用**：`clip_images/thumbs` 一次生成长期复用，随原图清理自动删孤儿
+- **状态文件拆分**：布局外观（`state.json`）与功能格子数据（`widgets.json`）分开落盘，拖盒子不再重写几 MB 的剪贴板历史；旧单文件首次读取时自动迁移
+- **CSP 去掉 `style-src 'unsafe-inline'`**：46 处内联 `style` 属性全部迁到样式表，设置页内联样式抽成 `settings.css`
+- **实测效果**：JS 堆从 150MB 降到 2MB；首屏只请求可见盒子的图标，强制全量加载 68/68 成功、0 破图；CSP 零违规
 
 ## v0.7.28 更新内容（修复松手瞬间的整页卡顿）
 

@@ -1,8 +1,20 @@
-//! 跨模块共用的小工具：时间戳、唯一文件名、隐藏/系统属性判断。
+//! 跨模块共用的小工具：时间戳、唯一文件名、隐藏/系统属性判断、URL 安全的 base64。
 
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+/// URL 安全的 base64（无填充）：自定义协议地址里放路径 / 文件名时用，
+/// 路径里的中文、反斜杠、冒号不会把 URL 结构搞坏
+pub fn b64url_encode(s: &str) -> String {
+    URL_SAFE_NO_PAD.encode(s.as_bytes())
+}
+
+pub fn b64url_decode(s: &str) -> Option<String> {
+    let raw = URL_SAFE_NO_PAD.decode(s).ok()?;
+    String::from_utf8(raw).ok()
+}
 
 /// 当前 Unix 时间戳（毫秒）；系统时钟早于纪元时返回 0
 pub fn now_ms() -> u64 {
@@ -109,6 +121,20 @@ mod tests {
                 .as_secs()
                 + 86_400
         );
+    }
+
+    #[test]
+    fn b64url_roundtrips_windows_paths_with_chinese() {
+        let path = r"C:\Users\张三\桌面\发票 2024.pdf";
+        let enc = b64url_encode(path);
+        // URL 安全的 base64 不含 + / =，放进自定义协议地址不会破坏结构
+        assert!(!enc.contains(['+', '/', '=']));
+        assert_eq!(b64url_decode(&enc).as_deref(), Some(path));
+    }
+
+    #[test]
+    fn b64url_decode_rejects_garbage() {
+        assert!(b64url_decode("这不是 base64").is_none());
     }
 
     #[test]

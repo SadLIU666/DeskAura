@@ -82,20 +82,20 @@
         <div class="diy-col">
           <section class="diy-card">
             <div class="diy-card-title">名称与图标</div>
-            <div style="display:flex; gap:8px;">
-              <input class="diy-input" id="diy-icon" style="width:52px; text-align:center;" maxlength="2" value="📦" />
-              <input class="diy-input" id="diy-name" style="flex:1; min-width:0;" placeholder="例如：设计工具 / 发票合同" />
+            <div class="h-row-8">
+              <input class="diy-input" id="diy-icon" maxlength="2" value="📦" />
+              <input class="diy-input" id="diy-name" placeholder="例如：设计工具 / 发票合同" />
             </div>
           </section>
 
           <section class="diy-card" id="portal-row">
             <div class="diy-card-title">分类规则 / 映射文件夹</div>
             <input class="diy-input" id="diy-exts" placeholder="如 pdf, docx, *发票*, 截图*" />
-            <div style="display:flex; gap:6px; align-items:center;">
-              <button class="btn-solid btn-cancel" id="btn-pick-portal" type="button" style="flex:1;">📂 映射文件夹</button>
-              <button class="btn-mini" id="btn-clear-portal" type="button" style="display:none;">解除映射</button>
+            <div class="h-row-6-center">
+              <button class="btn-solid btn-cancel" id="btn-pick-portal" type="button">📂 映射文件夹</button>
+              <button class="btn-mini is-hidden" id="btn-clear-portal" type="button">解除映射</button>
             </div>
-            <div id="portal-path-label" style="font-size:11px; color:#38bdf8; display:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></div>
+            <div id="portal-path-label" class="is-hidden"></div>
             <div class="diy-hint">支持后缀与通配符，留空则手动归类</div>
           </section>
 
@@ -122,7 +122,7 @@
               <div class="color-swatches" id="diy-swatches"></div>
               <input type="color" id="diy-custom-color" value="#181820" title="自由调色盘" />
             </div>
-            <div style="display:flex; justify-content:flex-end;">
+            <div class="h-row-end">
               <button class="btn-mini" id="btn-reset-color" type="button">恢复默认深灰</button>
             </div>
           </section>
@@ -154,18 +154,18 @@
       </div>
 
       <div class="modal-footer">
-        <div style="display:flex; gap:6px;">
+        <div class="h-row-6">
           <button class="btn-solid btn-del" id="btn-diy-delete" type="button">删除</button>
           <button class="btn-solid btn-sync" id="btn-diy-apply-all" type="button">应用外观到全部</button>
         </div>
-        <div style="display:flex; gap:6px;">
+        <div class="h-row-6">
           <button class="btn-solid btn-cancel" id="btn-diy-cancel" type="button">取消</button>
           <button class="btn-solid btn-save" id="btn-diy-save" type="button">保存</button>
         </div>
       </div>
     </div>
 
-    <div class="diy-modal" id="sys-modal" style="display:none; width:440px;">
+    <div class="diy-modal is-hidden modal-w-440" id="sys-modal">
       <h3>⚙️ DeskAura 功能格子与系统设置</h3>
 
       <div class="form-row">
@@ -214,38 +214,38 @@
       <div class="form-row-inline"><span>开机自动启动 DeskAura</span><input type="checkbox" id="chk-autostart" /></div>
       <div class="form-row-inline"><span>隐藏 Windows 系统原桌面图标</span><input type="checkbox" id="chk-hide-desk-icons" /></div>
       <div class="form-row-inline"><span>顶部工具栏自动隐身（鼠标靠近展开）</span><input type="checkbox" id="chk-auto-pill" /></div>
-      <div class="form-row" style="margin-top:2px;">
+      <div class="form-row form-row-tight">
         <label>布局与全部格子数据备份（防重装丢失）</label>
-        <div style="display:flex; gap:8px;">
-          <button class="btn-solid btn-sync" id="btn-export-cfg" style="flex:1;" type="button">📤 导出备份到桌面</button>
-          <button class="btn-solid btn-cancel" id="btn-import-cfg" style="flex:1;" type="button">📥 导入恢复配置</button>
+        <div class="h-row-8">
+          <button class="btn-solid btn-sync btn-fill" id="btn-export-cfg" type="button">📤 导出备份到桌面</button>
+          <button class="btn-solid btn-cancel btn-fill" id="btn-import-cfg" type="button">📥 导入恢复配置</button>
         </div>
       </div>
-      <div class="modal-footer" style="justify-content:flex-end;">
+      <div class="modal-footer end">
         <button class="btn-solid btn-save" id="btn-sys-close" type="button">完成</button>
       </div>
     </div>
 
-    <div class="diy-modal" id="rename-modal" style="display:none; width:340px;">
+    <div class="diy-modal is-hidden modal-w-340" id="rename-modal">
       <h3>✏️ 重命名项目</h3>
       <input class="diy-input" id="rename-input" placeholder="输入新名称..." />
-      <div class="modal-footer" style="justify-content:flex-end;">
+      <div class="modal-footer end">
         <button class="btn-solid btn-cancel" id="btn-rename-cancel" type="button">取消</button>
         <button class="btn-solid btn-save" id="btn-rename-confirm" type="button">确定</button>
       </div>
     </div>
 
     <!-- 通用确认框：目前用于「彻底删除」。文案一律用 textContent 写入，避免文件名里的 HTML 被当标签解析 -->
-    <div class="diy-modal" id="confirm-modal" style="display:none; width:380px;">
+    <div class="diy-modal is-hidden modal-w-380" id="confirm-modal">
       <h3 id="confirm-title">确认操作</h3>
       <div class="confirm-body" id="confirm-body"></div>
-      <div class="modal-footer" style="justify-content:flex-end;">
+      <div class="modal-footer end">
         <button class="btn-solid btn-cancel" id="btn-confirm-cancel" type="button">取消</button>
         <button class="btn-solid btn-danger" id="btn-confirm-ok" type="button">删除</button>
       </div>
     </div>
 
-    <div class="diy-modal" id="box-rename-modal" style="display:none; width:380px;">
+    <div class="diy-modal is-hidden modal-w-380" id="box-rename-modal">
       <h3>✏️ 重命名格子</h3>
       <div class="form-row">
         <label>格子名称</label>
@@ -255,23 +255,23 @@
         <label>图标（留空则保持原图标）</label>
         <input class="diy-input" id="box-rename-icon" maxlength="8" placeholder="例如 📁 / 🧩 / ⚡" />
       </div>
-      <div class="form-row-inline" id="box-rename-disk-row" style="display:none; gap:10px;">
+      <div class="form-row-inline is-hidden" id="box-rename-disk-row">
         <span id="box-rename-disk-label">同时重命名磁盘上的文件夹</span>
         <input type="checkbox" id="box-rename-disk" />
       </div>
       <div class="diy-hint" id="box-rename-hint">只修改桌面上显示的名称，不会动到磁盘上的文件。</div>
-      <div class="modal-footer" style="justify-content:flex-end;">
+      <div class="modal-footer end">
         <button class="btn-solid btn-cancel" id="btn-box-rename-cancel" type="button">取消</button>
         <button class="btn-solid btn-save" id="btn-box-rename-confirm" type="button">确定</button>
       </div>
     </div>
 
     <!-- 同名冲突：移动文件到目录时目标已存在同名项 -->
-    <div class="diy-modal" id="conflict-modal" style="display:none; width:400px;">
+    <div class="diy-modal is-hidden modal-w-400" id="conflict-modal">
       <h3>⚠️ 同名冲突</h3>
       <div class="confirm-body" id="conflict-body"></div>
       <div class="diy-hint">「保留两者」会自动改成「原名 (2)」；「全部覆盖」对本次剩余冲突不再询问。</div>
-      <div class="modal-footer" style="justify-content:flex-end; flex-wrap:wrap; gap:6px;">
+      <div class="modal-footer end wrap">
         <button class="btn-solid btn-cancel" id="btn-conflict-skip" type="button">跳过</button>
         <button class="btn-solid btn-cancel" id="btn-conflict-rename" type="button">保留两者</button>
         <button class="btn-solid btn-danger" id="btn-conflict-overwrite" type="button">覆盖</button>
@@ -280,10 +280,10 @@
     </div>
 
     <!-- 批量重命名 -->
-    <div class="diy-modal" id="batch-rename-modal" style="display:none; width:440px;">
+    <div class="diy-modal is-hidden modal-w-440" id="batch-rename-modal">
       <h3>🏷️ 批量重命名</h3>
       <div class="diy-hint" id="batch-rename-count"></div>
-      <div class="seg-group" id="batch-rename-mode" style="margin-bottom:10px;">
+      <div class="seg-group" id="batch-rename-mode">
         <button class="seg-btn active" data-mode="seq" type="button">序号命名</button>
         <button class="seg-btn" data-mode="replace" type="button">查找替换</button>
       </div>
@@ -304,7 +304,7 @@
         </div>
         <div class="form-row-inline"><span>保留原扩展名</span><input type="checkbox" id="batch-seq-keep-ext" checked /></div>
       </div>
-      <div id="batch-replace-row" style="display:none;">
+      <div id="batch-replace-row">
         <div class="form-row">
           <label>查找</label>
           <input class="diy-input" id="batch-find" placeholder="要替换的文本" />
@@ -316,7 +316,7 @@
         <div class="form-row-inline"><span>使用正则表达式</span><input type="checkbox" id="batch-regex" /></div>
       </div>
       <div class="diy-hint" id="batch-rename-preview"></div>
-      <div class="modal-footer" style="justify-content:flex-end;">
+      <div class="modal-footer end">
         <button class="btn-solid btn-cancel" id="btn-batch-cancel" type="button">取消</button>
         <button class="btn-solid btn-save" id="btn-batch-confirm" type="button">开始重命名</button>
       </div>

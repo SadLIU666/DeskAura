@@ -9,10 +9,6 @@
 
   const DEFAULT_GLASS_COLOR = '#181820';
   const DEFAULT_GLASS_OPACITY = 0.50;
-  // 图标 data URL 体积上限：超过说明拿到的是整张原图而不是图标（后端已按 96×96 缩放，
-  // 这里只是兜底）。实测一张 2720×1530 的照片有 11MB，几十张堆在页面里就是 150MB 的 JS 堆，
-  // 之后每次 V8 完整 GC 都要整页冻结 0.6 秒 —— 表现就是拖动、展开都掉帧。
-  const MAX_ICON_BYTES = 512 * 1024;
   const PRESET_COLORS = [
     { hex: '#181820', label: '默认高级深灰玻璃' }, { hex: '#1e293b', label: '岩板灰蓝' },
     { hex: '#0f172a', label: '午夜深蓝' }, { hex: '#1e1b4b', label: '星夜靛紫' },
@@ -359,19 +355,39 @@
     return true;
   }
 
+  // 状态拆两份落盘：布局外观（state.json，小而常改）与功能格子数据（widgets.json，最大且少改）。
+  // 拖个盒子不必把几 MB 的剪贴板历史重写一遍，反之亦然；读取时后端会合并成一份给恢复流程用
   let atomicSaveTimer = null;
   function scheduleAtomicSave() {
     if (!invoke) return;
     clearTimeout(atomicSaveTimer);
     atomicSaveTimer = setTimeout(() => {
+      atomicSaveTimer = null;
+      if (!invoke) return;
       try {
         const payload = {
-          boxes, manualMap, hideNativeDeskIcons, autoCollapsePill, glassPreset,
-          clipboardHistory, todoList, noteData, layoutViewport,
+          boxes, manualMap, hideNativeDeskIcons, autoCollapsePill, glassPreset, layoutViewport,
           liquidOpts: typeof liquidOpts === 'object' ? liquidOpts : undefined
         };
         invoke('save_app_state_atomic', { jsonStr: JSON.stringify(payload) }).catch(() => {});
       } catch (_) {}
+    }, 600);
+  }
+
+  let widgetsSaveTimer = null;
+  function writeWidgetsStateNow() {
+    if (!invoke) return;
+    try {
+      const payload = { clipboardHistory, todoList, noteData };
+      invoke('save_widgets_state_atomic', { jsonStr: JSON.stringify(payload) }).catch(() => {});
+    } catch (_) {}
+  }
+  function scheduleWidgetsAtomicSave() {
+    if (!invoke) return;
+    clearTimeout(widgetsSaveTimer);
+    widgetsSaveTimer = setTimeout(() => {
+      widgetsSaveTimer = null;
+      writeWidgetsStateNow();
     }, 600);
   }
 
@@ -402,6 +418,11 @@
   }
   // 页面卸载 / 窗口关闭前把挂起的写入补齐，避免最后 200ms 的改动丢失
   window.addEventListener('pagehide', () => {
+    if (widgetsSaveTimer) {
+      clearTimeout(widgetsSaveTimer);
+      widgetsSaveTimer = null;
+      writeWidgetsStateNow();
+    }
     if (!saveStateDirty && !saveStateTimer) return;
     saveStateDirty = false;
     if (saveStateTimer) { clearTimeout(saveStateTimer); saveStateTimer = null; }
@@ -429,7 +450,7 @@
     try { localStorage.setItem('deskaura_todo_list', JSON.stringify(todoList)); } catch (_) {}
     try { localStorage.setItem('deskaura_note_data', JSON.stringify(noteData)); } catch (_) {}
     if (weatherCache) { try { localStorage.setItem('deskaura_weather_cache', JSON.stringify(weatherCache)); } catch (_) {} }
-    scheduleAtomicSave();
+    scheduleWidgetsAtomicSave();
     // 待办是唯一带「到点」语义的数据：任何改动都要重排提醒定时器
     scheduleTodoReminder();
   }

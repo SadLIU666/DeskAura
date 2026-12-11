@@ -155,35 +155,30 @@
         loadClipThumbs();
       };
 
-      // 图片条目缩略图：后端读缓存目录 PNG、缩到 256px 后转 data URL（带路径校验），避免引入 asset 协议
-      const clipThumbCache = new Map();
-      // 缩略图缓存上限：剪贴板历史最多 50 条，不设上限的话每条截图都常驻内存
-      const CLIP_THUMB_CACHE_MAX = 40;
+      // 图片条目缩略图：走 clipimg 协议（Windows 上 wry 注册成 http://clipimg.localhost），
+      // 后端先读磁盘缩略图缓存（clip_images/thumbs），没有才把原图缩到 256px 并落盘。
+      // 页面里只留一个短 URL，不再来回传 base64
+      const clipThumbUrl = (path) => {
+        const name = String(path || '').split(/[\\/]/).pop() || '';
+        if (!name) return '';
+        const bytes = new TextEncoder().encode(name);
+        let bin = '';
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        return 'http://clipimg.localhost/' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      };
+      const clipThumbTip = (text) => {
+        const tip = document.createElement('span');
+        tip.className = 'clip-thumb-tip';
+        tip.textContent = text;
+        return tip;
+      };
       const loadClipThumbs = () => {
-        if (!invoke) return;
         listWrap.querySelectorAll('img[data-src]').forEach(img => {
-          const path = img.dataset.src;
-          if (clipThumbCache.has(path)) { img.src = clipThumbCache.get(path); return; }
-          invoke('read_clip_image_base64', { path }).then(dataUrl => {
-            // 兜底：后端已缩放，超大的绝不让它进 JS 堆（否则一次 GC 就是 0.6 秒整页冻结）
-            if (!dataUrl || dataUrl.length > MAX_ICON_BYTES) {
-              const tip = document.createElement('span');
-              tip.textContent = '🖼️ 图片过大，已跳过预览';
-              tip.style.cssText = 'font-size:11px;color:var(--text-sub);';
-              img.replaceWith(tip);
-              return;
-            }
-            if (clipThumbCache.size >= CLIP_THUMB_CACHE_MAX) {
-              clipThumbCache.delete(clipThumbCache.keys().next().value);
-            }
-            clipThumbCache.set(path, dataUrl);
-            img.src = dataUrl;
-          }).catch(() => {
-            const tip = document.createElement('span');
-            tip.textContent = '🖼️ 图片已被清理';
-            tip.style.cssText = 'font-size:11px;color:var(--text-sub);';
-            img.replaceWith(tip);
-          });
+          const url = clipThumbUrl(img.dataset.src);
+          if (!url) { img.replaceWith(clipThumbTip('🖼️ 图片已被清理')); return; }
+          // 原图被清掉 / 解码失败：换成文字提示，别留一个破图
+          img.addEventListener('error', () => { img.replaceWith(clipThumbTip('🖼️ 图片已被清理')); }, { once: true });
+          img.src = url;
         });
       };
 
@@ -351,11 +346,11 @@
       const foot = document.createElement('div');
       foot.className = 'note-footer';
       foot.innerHTML = `
-        <label style="display:flex;align-items:center;gap:5px;cursor:pointer;">
+        <label class="note-autoclip">
           <input type="checkbox" ${noteData.autoClip ? 'checked' : ''} />
           <span>自动追加剪贴板</span>
         </label>
-        <div style="display:flex;gap:5px;">
+        <div class="note-foot-btns">
           <button class="w-btn subtle" data-act="del">🗑 删除本条</button>
           <button class="w-btn" data-act="export" title="保存到桌面「新建文件」文件夹">📄 转为文件</button>
         </div>
@@ -473,7 +468,7 @@
       });
       const searchRow = document.createElement('div');
       searchRow.className = 'w-input-row';
-      searchRow.innerHTML = `<input class="w-input" placeholder="搜索城市名(支持中文,如:古镇)" style="min-width:0;" /><button class="w-btn subtle">搜索</button>`;
+      searchRow.innerHTML = `<input class="w-input w-input-shrink" placeholder="搜索城市名(支持中文,如:古镇)" /><button class="w-btn subtle">搜索</button>`;
       pickerWrap.appendChild(searchRow);
       const searchInput = searchRow.querySelector('input');
       bindInputFocus(searchInput);
@@ -592,9 +587,9 @@
 
       const renderWeatherUI = (data, loading = false) => {
         if (!data || !data.current) {
-          wrap.innerHTML = `<div style="text-align:center;color:var(--text-sub);font-size:12px;padding:20px 8px;">
+          wrap.innerHTML = `<div class="w-empty">
               <div>${loading ? '正在获取实时天气…' : '暂未获取到天气数据'}</div>
-              <button class="w-btn subtle retry-weather" style="margin-top:10px;padding:4px 10px;font-size:11px;">🔄 重新获取</button>
+              <button class="w-btn subtle retry-weather w-retry-btn">🔄 重新获取</button>
             </div>`;
           // 之前这里只写「点击右上刷新重试」，但无数据时右上角根本没有按钮，
           // 用户点哪儿都没反应 —— 现在把可点的重试按钮直接放在提示下面
@@ -619,7 +614,7 @@
           const minT = Math.round(data.daily.temperature_2m_min?.[idx] ?? 0);
           // 日期字符串来自外部天气接口，转义后再进 innerHTML
           const label = idx === 0 ? '今天' : escHtml(String(dStr).slice(5));
-          return `<div class="w-day-card"><span style="color:var(--text-sub);">${label}</span><span style="font-size:15px;">${dIco}</span><span>${minT}°~${maxT}°</span></div>`;
+          return `<div class="w-day-card"><span class="w-day-label">${label}</span><span class="w-day-ico">${dIco}</span><span>${minT}°~${maxT}°</span></div>`;
         }).join('');
         const up = data.ts ? new Date(data.ts) : null;
         const upStr = up ? `更新于 ${String(up.getHours()).padStart(2, '0')}:${String(up.getMinutes()).padStart(2, '0')}` : '';
@@ -629,11 +624,11 @@
             <div>
               <div class="weather-temp">${Math.round(cur.temperature_2m)}°C</div>
               <div class="weather-desc">${escHtml(desc)} · 湿度 ${cur.relative_humidity_2m}% · 风速 ${cur.wind_speed_10m}km/h</div>
-              ${upStr ? `<div style="font-size:10px;color:var(--text-sub);margin-top:2px;opacity:.8;">${escHtml(upStr)}</div>` : ''}
+              ${upStr ? `<div class="weather-updated">${escHtml(upStr)}</div>` : ''}
             </div>
-            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
+            <div class="weather-side">
               <div class="weather-icon-big">${ico}</div>
-              <button class="w-btn subtle" style="padding:2px 7px;font-size:10px;">🔄 刷新</button>
+              <button class="w-btn subtle w-refresh-mini">🔄 刷新</button>
             </div>
           </div>
           <div class="weather-days">${daysHtml}</div>

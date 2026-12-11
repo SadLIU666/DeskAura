@@ -1,12 +1,13 @@
-use crate::models::{IconCacheEntry, WallpaperTint};
-use base64::{engine::general_purpose::STANDARD, Engine as _};
-use std::collections::HashMap;
+use crate::models::WallpaperTint;
+use crate::util::b64url_encode;
+use std::collections::hash_map::DefaultHasher;
 use std::ffi::c_void;
 use std::fs;
+use std::hash::{Hash, Hasher};
 use std::mem::size_of;
 use std::path::{Path, PathBuf};
-use std::thread;
-use std::time::UNIX_EPOCH;
+use std::sync::Mutex;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::SIZE;
 use windows::Win32::Graphics::Gdi::{
@@ -17,19 +18,39 @@ use windows::Win32::UI::Shell::{
     IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_ICONONLY, SIIGBF_RESIZETOFIT,
 };
 
-const MAX_CACHE_ENTRIES: usize = 400;
-const MAX_CACHE_BYTES: usize = 8 * 1024 * 1024;
-const CACHE_TTL_SECS: u64 = 7 * 24 * 3600;
-/// 单条图标缓存上限：老版本把照片原图（单张 11MB）也存进了缓存，读回来一样会卡死页面
-const MAX_ENTRY_BYTES: usize = 512 * 1024;
 /// 图标位图最大边长：超过说明 shell 没按请求尺寸缩放，给回的是整张原图
 const MAX_ICON_DIM: i32 = 256;
+/// 磁盘图标缓存的清理阈值：超过 30 天或超过 2000 个文件就从最旧的开始删
+const ICON_CACHE_MAX_AGE: Duration = Duration::from_secs(30 * 24 * 3600);
+const ICON_CACHE_MAX_FILES: usize = 2000;
 
-pub fn get_cache_file_path() -> PathBuf {
+/// 图标 PNG 缓存目录（%LOCALAPPDATA%\DeskAura\icons）
+pub fn icon_cache_dir() -> PathBuf {
     let base = dirs::cache_dir().unwrap_or_else(|| PathBuf::from("."));
-    let dir = base.join("DeskAura");
+    let dir = base.join("DeskAura").join("icons");
     let _ = fs::create_dir_all(&dir);
-    dir.join("icon_cache_v3.json")
+    dir
+}
+
+/// 图标地址：路径做 base64url 编码放进 URL，页面只拿这个短字符串。
+/// Windows 上 wry 把自定义协议注册成 `http://<协议名>.*`（Tauri 自己的页面也是
+/// `http://tauri.localhost/`），所以这里用 http://icon.localhost 而不是 icon://。
+/// `m` 是扫描时的修改时间，文件变了地址就变；`g` 是缓存代，清理缓存后地址也变，
+/// 浏览器不会拿旧图顶替新图标
+pub fn icon_url(path: &str, modified: u64, gen: u64) -> String {
+    format!(
+        "http://icon.localhost/{}.png?m={}&g={}",
+        b64url_encode(path),
+        modified,
+        gen
+    )
+}
+
+fn icon_key(path: &str, modified: u64) -> String {
+    let mut h = DefaultHasher::new();
+    path.hash(&mut h);
+    modified.hash(&mut h);
+    format!("{:016x}", h.finish())
 }
 
 fn file_modified(path: &Path) -> u64 {
@@ -41,88 +62,101 @@ fn file_modified(path: &Path) -> u64 {
         .unwrap_or(0)
 }
 
-pub fn load_disk_cache(path: &Path) -> HashMap<String, IconCacheEntry> {
-    let raw = match fs::read_to_string(path) {
-        Ok(s) => s,
-        Err(_) => {
-            let legacy = path.with_file_name("icon_cache_v1.json");
-            return fs::read_to_string(legacy)
-                .ok()
-                .and_then(|s| serde_json::from_str::<HashMap<String, String>>(&s).ok())
-                .map(|m| {
-                    m.into_iter()
-                        .map(|(k, v)| {
-                            (
-                                k,
-                                IconCacheEntry {
-                                    data: v,
-                                    touched: 0,
-                                    modified: 0,
-                                },
-                            )
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
+/// 给出图标 PNG：磁盘缓存命中直接读，没有就现场抽取并落盘。
+/// 抽取走 shell 的 IShellItemImageFactory（慢且吃 COM），用全局锁串行化。
+pub fn serve_icon_png(path: &Path, extract_lock: &Mutex<()>) -> Option<Vec<u8>> {
+    // 以文件当前的修改时间算缓存键：URL 里的 m 只负责让浏览器换地址，
+    // 真正的失效判断必须以磁盘上的文件为准
+    let modified = file_modified(path);
+    let key = icon_key(&path.to_string_lossy(), modified);
+    let file = icon_cache_dir().join(format!("{key}.png"));
+    if let Ok(bytes) = fs::read(&file) {
+        return Some(bytes);
+    }
+
+    let png = {
+        let _guard = extract_lock.lock().ok()?;
+        // 拿锁后复查：并发的另一个请求可能刚抽完同一个图标
+        if let Ok(bytes) = fs::read(&file) {
+            return Some(bytes);
         }
+        extract_native_icon_png(path)?
     };
 
-    let entries: HashMap<String, IconCacheEntry> = serde_json::from_str(&raw).unwrap_or_default();
-    let now = std::time::SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-
-    entries
-        .into_iter()
-        .filter(|(k, v)| {
-            if v.data.len() > MAX_ENTRY_BYTES {
-                return false;
-            }
-            if now.saturating_sub(v.touched) > CACHE_TTL_SECS {
-                return false;
-            }
-            let m = file_modified(Path::new(k));
-            m == 0 || v.modified == 0 || m == v.modified
-        })
-        .collect()
+    let tmp = file.with_extension("png.tmp");
+    if fs::write(&tmp, &png).is_ok() {
+        let _ = fs::rename(&tmp, &file);
+    }
+    Some(png)
 }
 
-pub fn save_disk_cache_async(path: PathBuf, map: &HashMap<String, IconCacheEntry>) {
-    // 先裁剪 + 序列化为字符串（无全量 clone），后台线程只负责落盘
-    let mut entries: Vec<(&String, &IconCacheEntry)> = map.iter().collect();
-    entries.sort_by_key(|(_, v)| std::cmp::Reverse(v.touched));
-
-    let mut kept_len = 0usize;
-    let mut kept_bytes = 0usize;
-    let mut obj = serde_json::Map::new();
-    for (k, v) in entries {
-        let size = k.len() + v.data.len() + 32;
-        if kept_len >= MAX_CACHE_ENTRIES || kept_bytes + size > MAX_CACHE_BYTES {
-            break;
-        }
-        if let Ok(val) = serde_json::to_value(v) {
-            obj.insert(k.clone(), val);
-            kept_len += 1;
-            kept_bytes += size;
+/// 「清理图标缓存」：删掉全部缓存 PNG 和旧版的 base64 JSON 缓存
+pub fn clear_icon_cache_dir() {
+    let dir = icon_cache_dir();
+    if let Ok(entries) = fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            if entry
+                .path()
+                .extension()
+                .map(|x| x == "png")
+                .unwrap_or(false)
+            {
+                let _ = fs::remove_file(entry.path());
+            }
         }
     }
-    let json = match serde_json::to_string(&serde_json::Value::Object(obj)) {
-        Ok(s) => s,
-        Err(_) => return,
-    };
-
-    thread::spawn(move || {
-        let tmp = path.with_extension("tmp");
-        if fs::write(&tmp, &json).is_ok() {
-            let _ = fs::rename(&tmp, &path);
-        } else {
-            let _ = fs::write(&path, json);
-        }
-    });
+    for legacy in [
+        "icon_cache_v1.json",
+        "icon_cache_v2.json",
+        "icon_cache_v3.json",
+    ] {
+        let _ = fs::remove_file(dir.parent().unwrap_or(&dir).join(legacy));
+    }
 }
 
-pub fn extract_native_icon(path: &Path) -> Option<String> {
+/// 启动时清一次：超龄 / 超量的 PNG 删掉，旧版遗留的 base64 JSON 缓存一并清掉
+pub fn prune_icon_cache_dir() {
+    for legacy in [
+        "icon_cache_v1.json",
+        "icon_cache_v2.json",
+        "icon_cache_v3.json",
+    ] {
+        if let Some(parent) = icon_cache_dir().parent() {
+            let _ = fs::remove_file(parent.join(legacy));
+        }
+    }
+
+    let dir = icon_cache_dir();
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return;
+    };
+    let mut files: Vec<(PathBuf, SystemTime)> = entries
+        .flatten()
+        .filter(|e| e.path().extension().map(|x| x == "png").unwrap_or(false))
+        .filter_map(|e| {
+            let meta = e.metadata().ok()?;
+            Some((e.path(), meta.modified().ok()?))
+        })
+        .collect();
+    // 从新到旧：超龄的删掉，剩下的超过数量上限也从最旧的开始删
+    files.sort_by_key(|(_, t)| std::cmp::Reverse(*t));
+    let now = SystemTime::now();
+    let mut kept = 0usize;
+    for (path, t) in files {
+        let too_old = now
+            .duration_since(t)
+            .map(|age| age > ICON_CACHE_MAX_AGE)
+            .unwrap_or(false);
+        if too_old || kept >= ICON_CACHE_MAX_FILES {
+            let _ = fs::remove_file(&path);
+        } else {
+            kept += 1;
+        }
+    }
+}
+
+/// 抽取文件 / 目录的原生图标，返回 PNG 字节（请求 96×96，超过 256px 视为 shell 没缩放）
+pub fn extract_native_icon_png(path: &Path) -> Option<Vec<u8>> {
     let path_str = path.to_string_lossy();
     let wide_path: Vec<u16> = path_str.encode_utf16().chain(std::iter::once(0)).collect();
 
@@ -231,10 +265,7 @@ pub fn extract_native_icon(path: &Path) -> Option<String> {
             writer.write_image_data(&buf).ok()?;
         }
 
-        Some(format!(
-            "data:image/png;base64,{}",
-            STANDARD.encode(&png_bytes)
-        ))
+        Some(png_bytes)
     }
 }
 

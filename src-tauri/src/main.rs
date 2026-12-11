@@ -12,6 +12,7 @@ mod mouse_hook;
 mod organizer;
 mod shortcut;
 mod single_instance;
+mod uri_schemes;
 mod util;
 
 use crate::clipboard_watch::spawn_clipboard_listener;
@@ -20,7 +21,6 @@ use crate::desktop::{
     recover_if_dirty_shutdown, run_watchdog_if_requested, set_native_desktop_icons_visible,
     set_window_peek_mode,
 };
-use crate::icons::{get_cache_file_path, load_disk_cache};
 use crate::models::{AppState, HitRect};
 use crate::mouse_hook::spawn_mouse_layer;
 use crate::organizer::spawn_auto_organizer;
@@ -111,21 +111,34 @@ fn main() {
     let peeking_for_thread = Arc::clone(&is_peeking);
     let peeking_for_auto = Arc::clone(&is_peeking);
 
-    let cache_file = get_cache_file_path();
-    let initial_cache = load_disk_cache(&cache_file);
     let hidden_for_auto = Arc::new(AtomicBool::new(false));
     let auto_enabled = Arc::new(AtomicBool::new(true));
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        // 图标 / 剪贴板缩略图走自定义协议：页面只拿短 URL，图片本体由后端按需读盘，
+        // WebView2 自己缓存 —— 不再把 base64 塞进 JS 堆
+        .register_asynchronous_uri_scheme_protocol("icon", |ctx, request, responder| {
+            let app = ctx.app_handle().clone();
+            // 请求体在 WebView 的回调线程上处理，抽取 / 读盘都放到阻塞线程池，
+            // 丢掉 JoinHandle 即表示「不等结果」，任务照样跑完
+            drop(tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(uri_schemes::handle_icon(&app, &request));
+            }));
+        })
+        .register_asynchronous_uri_scheme_protocol("clipimg", |_ctx, request, responder| {
+            drop(tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(uri_schemes::handle_clipimg(&request));
+            }));
+        })
         .manage(AppState {
             rects: hit_rects,
             is_interacting,
             is_peeking,
-            icon_cache: Mutex::new(initial_cache),
-            cache_file,
-            cache_seq: std::sync::atomic::AtomicU64::new(0),
+            allowed_icon_roots: Mutex::new(Vec::new()),
+            icon_extract_lock: Mutex::new(()),
+            icon_gen: std::sync::atomic::AtomicU64::new(0),
             watcher: Mutex::new(None),
             watched_paths: Mutex::new(Vec::new()),
             desktop_icons_hidden: Arc::clone(&hidden_for_auto),
@@ -140,6 +153,9 @@ fn main() {
                 return Err("主窗口 main 未创建，请检查 tauri.conf.json".into());
             };
             let preview = is_preview_mode();
+
+            // 图标缓存清理放后台线程：删超龄 / 超量的 PNG 和旧版遗留的 base64 JSON 缓存
+            std::thread::spawn(crate::icons::prune_icon_cache_dir);
 
             if !preview {
                 // 老版本可能把调试版注册成了自启动（开机就会弹黑窗口），启动时纠正一次
@@ -444,7 +460,6 @@ fn main() {
             commands::set_clipboard_watch,
             commands::write_clipboard_text,
             clipboard_watch::write_clipboard_image_file,
-            commands::read_clip_image_base64,
             commands::save_note_to_bundle,
             commands::open_settings_window,
             commands::set_auto_organize,
@@ -453,6 +468,7 @@ fn main() {
             commands::get_wallpaper_tint,
             commands::save_app_state_atomic,
             commands::load_app_state_atomic,
+            commands::save_widgets_state_atomic,
             commands::check_update,
             commands::install_update,
             commands::uninstall_available,

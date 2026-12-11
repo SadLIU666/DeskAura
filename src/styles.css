@@ -901,3 +901,35 @@ body.fx-low .fence-box::before { animation: none !important; }
   .ctx-sep { background: rgba(255, 255, 255, 0.45) !important; }
 }
 
+/* ---- CSP 收紧（style-src 不再允许 'unsafe-inline'）：原 style="..." 属性一律改为类 / id 规则 ---- */
+.is-hidden { display: none; }
+.h-row-6 { display: flex; gap: 6px; }
+.h-row-8 { display: flex; gap: 8px; }
+.h-row-6-center { display: flex; gap: 6px; align-items: center; }
+.h-row-end { display: flex; justify-content: flex-end; }
+.btn-fill { flex: 1; }
+.modal-footer.end { justify-content: flex-end; }
+.modal-footer.end.wrap { flex-wrap: wrap; }
+.form-row-tight { margin-top: 2px; }
+.modal-w-340 { width: 340px; }
+.modal-w-380 { width: 380px; }
+.modal-w-400 { width: 400px; }
+.modal-w-440 { width: 440px; }
+#diy-icon { width: 52px; text-align: center; }
+#diy-name { flex: 1; min-width: 0; }
+#btn-pick-portal { flex: 1; }
+#portal-path-label { font-size: 11px; color: #38bdf8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#box-rename-disk-row { gap: 10px; }
+#batch-rename-mode { margin-bottom: 10px; }
+/* 功能格子：原 innerHTML 模板里的内联样式 */
+.clip-thumb-tip { font-size: 11px; color: var(--text-sub); }
+.note-autoclip { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+.note-foot-btns { display: flex; gap: 5px; }
+.w-input-shrink { min-width: 0; }
+.w-empty { text-align: center; color: var(--text-sub); font-size: 12px; padding: 20px 8px; }
+.w-retry-btn { margin-top: 10px; padding: 4px 10px; font-size: 11px; }
+.w-day-label { color: var(--text-sub); }
+.w-day-ico { font-size: 15px; }
+.weather-updated { font-size: 10px; color: var(--text-sub); margin-top: 2px; opacity: 0.8; }
+.weather-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.w-refresh-mini { padding: 2px 7px; font-size: 10px; }
