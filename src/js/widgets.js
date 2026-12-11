@@ -155,14 +155,27 @@
         loadClipThumbs();
       };
 
-      // 图片条目缩略图：后端读缓存目录 PNG 转 data URL（带路径校验），避免引入 asset 协议
+      // 图片条目缩略图：后端读缓存目录 PNG、缩到 256px 后转 data URL（带路径校验），避免引入 asset 协议
       const clipThumbCache = new Map();
+      // 缩略图缓存上限：剪贴板历史最多 50 条，不设上限的话每条截图都常驻内存
+      const CLIP_THUMB_CACHE_MAX = 40;
       const loadClipThumbs = () => {
         if (!invoke) return;
         listWrap.querySelectorAll('img[data-src]').forEach(img => {
           const path = img.dataset.src;
           if (clipThumbCache.has(path)) { img.src = clipThumbCache.get(path); return; }
           invoke('read_clip_image_base64', { path }).then(dataUrl => {
+            // 兜底：后端已缩放，超大的绝不让它进 JS 堆（否则一次 GC 就是 0.6 秒整页冻结）
+            if (!dataUrl || dataUrl.length > MAX_ICON_BYTES) {
+              const tip = document.createElement('span');
+              tip.textContent = '🖼️ 图片过大，已跳过预览';
+              tip.style.cssText = 'font-size:11px;color:var(--text-sub);';
+              img.replaceWith(tip);
+              return;
+            }
+            if (clipThumbCache.size >= CLIP_THUMB_CACHE_MAX) {
+              clipThumbCache.delete(clipThumbCache.keys().next().value);
+            }
             clipThumbCache.set(path, dataUrl);
             img.src = dataUrl;
           }).catch(() => {

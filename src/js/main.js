@@ -33,7 +33,13 @@
         if ((!b.widgetType || b.widgetType === 'files') && b.portalPath) {
           const activeDir = getActivePortalDir(b);
           portalDirs.push(activeDir);
-          portalCache[b.id] = await invoke('get_folder_items', { folderPath: activeDir });
+          const portalItems = await invoke('get_folder_items', { folderPath: activeDir });
+          // 传送门目录里常有照片：超大图标（整张原图）直接丢掉，别让它撑爆 JS 堆
+          portalCache[b.id] = Array.isArray(portalItems)
+            ? portalItems.map(it => (it && it.icon_data && it.icon_data.length > MAX_ICON_BYTES
+              ? { ...it, icon_data: null }
+              : it))
+            : portalItems;
         }
       }
       await invoke('watch_directories', { extraDirs: portalDirs });
@@ -63,6 +69,8 @@
   const ICON_CACHE_MAX = 2000;
 
   function rememberIcon(path, modified, data) {
+    // 超大图标（整张原图）不进缓存：留在内存里只会让 V8 的完整 GC 变成 0.6 秒的整页冻结
+    if (!data || data.length > MAX_ICON_BYTES) return;
     desktopIconCache.delete(path);
     desktopIconCache.set(path, { modified, data });
     while (desktopIconCache.size > ICON_CACHE_MAX) {
@@ -84,6 +92,7 @@
     const merged = incoming.map(item => {
       const modified = item.modified || 0;
       if (item.icon_data) {
+        if (item.icon_data.length > MAX_ICON_BYTES) return { ...item, icon_data: null };
         rememberIcon(item.path, modified, item.icon_data);
         return item;
       }

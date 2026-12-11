@@ -199,7 +199,8 @@
     if (card.dataset.boxId !== box.id) card.dataset.boxId = box.id;
 
     // 图标：有 base64 用 <img>，否则用兜底字符；只有类型变了才重建子节点
-    const wantImg = !!item.icon_data;
+    // 超大的 data URL 一律当没有图标处理：整张原图既撑爆 JS 堆又拖慢解码
+    const wantImg = !!item.icon_data && item.icon_data.length <= MAX_ICON_BYTES;
     let iconEl = card.firstElementChild;
     const modeOk = !!iconEl
       && (wantImg ? iconEl.classList.contains('icon-img') : iconEl.classList.contains('icon-glyph'));

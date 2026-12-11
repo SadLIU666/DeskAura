@@ -4,9 +4,16 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.27_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.27/DeskAura_0.7.27_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.27_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.27/DeskAura_0.7.27_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.28_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.28/DeskAura_0.7.28_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.28_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.28/DeskAura_0.7.28_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.28 更新内容（修复松手瞬间的整页卡顿）
+
+- **根因**：图标和剪贴板截图以原始分辨率塞进页面 —— 实测一张 2720×1530 的截图编码后就有 11MB，几十张堆起来 161MB 字符串占着 150MB 的 JS 堆，之后每次垃圾回收都要整页冻结 0.6 秒，表现就是拖动格子松手时猛卡一下
+- **剪贴板图片缩到 256px 缩略图**：后端读缓存图片时先等比缩放（面积平均，不发虚）再返回，前端只显示约 110px，不再把整张原图搬进内存
+- **图标 256px 硬上限**：原生图标提取统一限制在 256px 以内，磁盘缓存升级为 v3 并自动丢弃超大的旧条目；前端再加一道 512KB 兜底，超大 data URL 一律当作没有图标处理
+- **实测效果**：页面图片数据从 161MB 降到 3.7MB，JS 堆从 150MB 降到 5MB 左右，松手后的 0.6 秒整页卡顿消失
 
 ## v0.7.27 更新内容（修复盒子互相重合）
 

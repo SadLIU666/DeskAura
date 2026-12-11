@@ -14,18 +14,22 @@ use windows::Win32::Graphics::Gdi::{
     BITMAPINFOHEADER, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ,
 };
 use windows::Win32::UI::Shell::{
-    IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
+    IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_ICONONLY, SIIGBF_RESIZETOFIT,
 };
 
 const MAX_CACHE_ENTRIES: usize = 400;
 const MAX_CACHE_BYTES: usize = 8 * 1024 * 1024;
 const CACHE_TTL_SECS: u64 = 7 * 24 * 3600;
+/// 单条图标缓存上限：老版本把照片原图（单张 11MB）也存进了缓存，读回来一样会卡死页面
+const MAX_ENTRY_BYTES: usize = 512 * 1024;
+/// 图标位图最大边长：超过说明 shell 没按请求尺寸缩放，给回的是整张原图
+const MAX_ICON_DIM: i32 = 256;
 
 pub fn get_cache_file_path() -> PathBuf {
     let base = dirs::cache_dir().unwrap_or_else(|| PathBuf::from("."));
     let dir = base.join("DeskAura");
     let _ = fs::create_dir_all(&dir);
-    dir.join("icon_cache_v2.json")
+    dir.join("icon_cache_v3.json")
 }
 
 fn file_modified(path: &Path) -> u64 {
@@ -72,6 +76,9 @@ pub fn load_disk_cache(path: &Path) -> HashMap<String, IconCacheEntry> {
     entries
         .into_iter()
         .filter(|(k, v)| {
+            if v.data.len() > MAX_ENTRY_BYTES {
+                return false;
+            }
             if now.saturating_sub(v.touched) > CACHE_TTL_SECS {
                 return false;
             }
@@ -124,34 +131,48 @@ pub fn extract_native_icon(path: &Path) -> Option<String> {
             SHCreateItemFromParsingName(PCWSTR(wide_path.as_ptr()), None).ok()?;
 
         let size = SIZE { cx: 96, cy: 96 };
-        let flags = if path.is_dir() {
-            SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK
-        } else {
-            SIIGBF_BIGGERSIZEOK
-        };
+        // 只用 RESIZETOFIT（让 shell 把预览缩到请求尺寸）。
+        // 旧版带 BIGGERSIZEOK：对照片类文件 shell 会直接返回整张原图（实测 2720×1530），
+        // 编码成 PNG base64 后单张就 11MB，几十张堆进页面 = 150MB 的 JS 堆，
+        // 之后每次 V8 完整 GC 都要卡 0.6 秒（表现就是拖动、展开都掉帧）。
+        let flag_sets = [
+            if path.is_dir() {
+                SIIGBF_ICONONLY | SIIGBF_RESIZETOFIT
+            } else {
+                SIIGBF_RESIZETOFIT
+            },
+            // 第一档没按尺寸缩放时退到纯图标
+            SIIGBF_ICONONLY | SIIGBF_RESIZETOFIT,
+        ];
 
-        let hbmp: HBITMAP = factory
-            .GetImage(size, flags)
-            .or_else(|_| factory.GetImage(size, SIIGBF_ICONONLY))
-            .ok()?;
-
-        if hbmp.0.is_null() {
-            return None;
+        let mut picked: Option<(HBITMAP, i32, i32)> = None;
+        for flags in flag_sets {
+            let Ok(hbmp) = factory.GetImage(size, flags) else {
+                continue;
+            };
+            if hbmp.0.is_null() {
+                continue;
+            }
+            let mut bm = BITMAP::default();
+            let obj_res = GetObjectW(
+                HGDIOBJ(hbmp.0),
+                size_of::<BITMAP>() as i32,
+                Some(&mut bm as *mut _ as *mut c_void),
+            );
+            if obj_res == 0 || bm.bmWidth <= 0 || bm.bmHeight <= 0 {
+                let _ = DeleteObject(HGDIOBJ(hbmp.0));
+                continue;
+            }
+            if bm.bmWidth > MAX_ICON_DIM || bm.bmHeight > MAX_ICON_DIM {
+                // shell 忽略了缩放请求，把原图整张给了回来：丢掉，换纯图标再试
+                let _ = DeleteObject(HGDIOBJ(hbmp.0));
+                continue;
+            }
+            picked = Some((hbmp, bm.bmWidth, bm.bmHeight));
+            break;
         }
 
-        let mut bm = BITMAP::default();
-        let obj_res = GetObjectW(
-            HGDIOBJ(hbmp.0),
-            size_of::<BITMAP>() as i32,
-            Some(&mut bm as *mut _ as *mut c_void),
-        );
-
-        let width = bm.bmWidth;
-        let height = bm.bmHeight;
-        if obj_res == 0 || width <= 0 || height <= 0 {
-            let _ = DeleteObject(HGDIOBJ(hbmp.0));
-            return None;
-        }
+        let (hbmp, width, height) = picked?;
 
         let hdc = CreateCompatibleDC(HDC::default());
         let mut bmi = BITMAPINFO {
@@ -288,7 +309,7 @@ pub fn extract_wallpaper_tint() -> Option<WallpaperTint> {
         let factory: IShellItemImageFactory =
             SHCreateItemFromParsingName(PCWSTR(path_ptr), None).ok()?;
         let hbmp: HBITMAP = factory
-            .GetImage(SIZE { cx: 32, cy: 32 }, SIIGBF_BIGGERSIZEOK)
+            .GetImage(SIZE { cx: 32, cy: 32 }, SIIGBF_RESIZETOFIT)
             .ok()?;
         if hbmp.0.is_null() {
             return None;
@@ -303,6 +324,12 @@ pub fn extract_wallpaper_tint() -> Option<WallpaperTint> {
         let width = bm.bmWidth;
         let height = bm.bmHeight;
         if obj_res == 0 || width <= 0 || height <= 0 {
+            let _ = DeleteObject(HGDIOBJ(hbmp.0));
+            return None;
+        }
+        // 取色只要 32×32 的缩略图；个别 provider 不按请求缩放时宁可放弃，
+        // 也不为一张 4K 壁纸分配几十 MB 缓冲并逐像素遍历
+        if width > 512 || height > 512 {
             let _ = DeleteObject(HGDIOBJ(hbmp.0));
             return None;
         }

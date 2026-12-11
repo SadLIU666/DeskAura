@@ -9,6 +9,10 @@
 
   const DEFAULT_GLASS_COLOR = '#181820';
   const DEFAULT_GLASS_OPACITY = 0.50;
+  // 图标 data URL 体积上限：超过说明拿到的是整张原图而不是图标（后端已按 96×96 缩放，
+  // 这里只是兜底）。实测一张 2720×1530 的照片有 11MB，几十张堆在页面里就是 150MB 的 JS 堆，
+  // 之后每次 V8 完整 GC 都要整页冻结 0.6 秒 —— 表现就是拖动、展开都掉帧。
+  const MAX_ICON_BYTES = 512 * 1024;
   const PRESET_COLORS = [
     { hex: '#181820', label: '默认高级深灰玻璃' }, { hex: '#1e293b', label: '岩板灰蓝' },
     { hex: '#0f172a', label: '午夜深蓝' }, { hex: '#1e1b4b', label: '星夜靛紫' },

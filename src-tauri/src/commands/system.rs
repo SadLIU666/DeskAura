@@ -166,9 +166,12 @@ pub fn get_wallpaper_tint() -> Option<WallpaperTint> {
     extract_wallpaper_tint()
 }
 
-/// 读取剪贴板图片缓存目录内的 PNG 并返回 data URL（前端缩略图展示用）。
+/// 读取剪贴板图片缓存目录内的 PNG，返回**缩略图** data URL（前端只显示 ~110px）。
 /// 路径校验：只允许 clip_images 目录，防止被当作任意文件读取。
-/// 截图动辄几 MB，读盘 + base64 都放线程池。
+/// 截图动辄几 MB，读盘 + 解码 + 缩放 + base64 都放线程池。
+///
+/// 旧版直接把整张原图编码成 data URL 返回：实测一张 2720×1530 的截图就有 11MB，
+/// 剪贴板里攒二十多张就是 160MB 字符串堆在页面里 —— V8 每次完整 GC 都要整页冻结 0.6 秒。
 #[tauri::command(async)]
 pub fn read_clip_image_base64(path: String) -> Result<String, String> {
     let base = dirs::config_dir()
@@ -183,7 +186,151 @@ pub fn read_clip_image_base64(path: String) -> Result<String, String> {
         return Err("路径不在剪贴板图片缓存目录内".into());
     }
     let bytes = fs::read(&canonical).map_err(|e| e.to_string())?;
-    Ok(format!("data:image/png;base64,{}", STANDARD.encode(bytes)))
+    match make_clip_thumbnail(&bytes) {
+        Some(png) => Ok(format!("data:image/png;base64,{}", STANDARD.encode(png))),
+        // 解码失败：只有本来就小的图才原样返回，大的宁可报错也不把 MB 级字符串塞给页面
+        None if bytes.len() <= 512 * 1024 => {
+            Ok(format!("data:image/png;base64,{}", STANDARD.encode(bytes)))
+        }
+        None => Err("图片无法解码".into()),
+    }
+}
+
+/// 缩略图最长边：前端显示约 110px，256 在高分屏上依然清晰
+const CLIP_THUMB_MAX: u32 = 256;
+
+fn encode_rgba_png(rgba: &[u8], w: u32, h: u32) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut out, w, h);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.set_compression(png::Compression::Fast);
+        let mut writer = enc.write_header().ok()?;
+        writer.write_image_data(rgba).ok()?;
+    }
+    Some(out)
+}
+
+/// PNG → 统一 RGBA → 等比缩到 CLIP_THUMB_MAX 以内（面积平均，不是最近邻，缩略图不发虚）
+fn make_clip_thumbnail(png_bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(png_bytes));
+    decoder.set_transformations(png::Transformations::EXPAND);
+    let mut reader = decoder.read_info().ok()?;
+    let mut raw = vec![0u8; reader.output_buffer_size()];
+    let frame = reader.next_frame(&mut raw).ok()?;
+    let w = frame.width as usize;
+    let h = frame.height as usize;
+    if w == 0 || h == 0 || w > 16384 || h > 16384 {
+        return None;
+    }
+
+    let mut pixels = vec![0u8; w * h * 4];
+    match frame.color_type {
+        png::ColorType::Rgba => pixels.copy_from_slice(&raw[..w * h * 4]),
+        png::ColorType::Rgb => {
+            for i in 0..w * h {
+                pixels[i * 4] = raw[i * 3];
+                pixels[i * 4 + 1] = raw[i * 3 + 1];
+                pixels[i * 4 + 2] = raw[i * 3 + 2];
+                pixels[i * 4 + 3] = 255;
+            }
+        }
+        png::ColorType::Grayscale => {
+            for i in 0..w * h {
+                let v = raw[i];
+                pixels[i * 4] = v;
+                pixels[i * 4 + 1] = v;
+                pixels[i * 4 + 2] = v;
+                pixels[i * 4 + 3] = 255;
+            }
+        }
+        png::ColorType::GrayscaleAlpha => {
+            for i in 0..w * h {
+                let v = raw[i * 2];
+                pixels[i * 4] = v;
+                pixels[i * 4 + 1] = v;
+                pixels[i * 4 + 2] = v;
+                pixels[i * 4 + 3] = raw[i * 2 + 1];
+            }
+        }
+        _ => return None,
+    }
+
+    let longest = w.max(h);
+    if longest <= CLIP_THUMB_MAX as usize {
+        return encode_rgba_png(&pixels, w as u32, h as u32);
+    }
+
+    let scale = CLIP_THUMB_MAX as f64 / longest as f64;
+    let tw = ((w as f64 * scale).round() as usize).max(1);
+    let th = ((h as f64 * scale).round() as usize).max(1);
+    let mut out = vec![0u8; tw * th * 4];
+    for ty in 0..th {
+        let y0 = ty * h / th;
+        let y1 = (((ty + 1) * h) / th).max(y0 + 1).min(h);
+        for tx in 0..tw {
+            let x0 = tx * w / tw;
+            let x1 = (((tx + 1) * w) / tw).max(x0 + 1).min(w);
+            let (mut r, mut g, mut b, mut a, mut n) = (0u32, 0u32, 0u32, 0u32, 0u32);
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let i = (y * w + x) * 4;
+                    r += pixels[i] as u32;
+                    g += pixels[i + 1] as u32;
+                    b += pixels[i + 2] as u32;
+                    a += pixels[i + 3] as u32;
+                    n += 1;
+                }
+            }
+            let o = (ty * tw + tx) * 4;
+            out[o] = (r / n) as u8;
+            out[o + 1] = (g / n) as u8;
+            out[o + 2] = (b / n) as u8;
+            out[o + 3] = (a / n) as u8;
+        }
+    }
+    encode_rgba_png(&out, tw as u32, th as u32)
+}
+
+#[cfg(test)]
+mod clip_thumb_tests {
+    use super::{encode_rgba_png, make_clip_thumbnail, CLIP_THUMB_MAX};
+
+    /// 大图必须被缩到 CLIP_THUMB_MAX 以内，且仍是可解码的 PNG
+    #[test]
+    fn big_image_is_downscaled() {
+        let (w, h) = (2720usize, 1530usize);
+        let rgba = vec![128u8; w * h * 4];
+        let png = encode_rgba_png(&rgba, w as u32, h as u32).expect("编码应成功");
+        let thumb = make_clip_thumbnail(&png).expect("缩略图应成功");
+        let decoder = png::Decoder::new(std::io::Cursor::new(&thumb));
+        let mut reader = decoder.read_info().expect("缩略图应是合法 PNG");
+        let mut raw = vec![0u8; reader.output_buffer_size()];
+        let frame = reader.next_frame(&mut raw).expect("应能解码");
+        assert!(frame.width.max(frame.height) <= CLIP_THUMB_MAX);
+        assert!(thumb.len() < png.len() / 10, "缩略图应远小于原图");
+    }
+
+    /// 小图不该被放大
+    #[test]
+    fn small_image_keeps_size() {
+        let (w, h) = (96usize, 64usize);
+        let rgba = vec![200u8; w * h * 4];
+        let png = encode_rgba_png(&rgba, w as u32, h as u32).expect("编码应成功");
+        let thumb = make_clip_thumbnail(&png).expect("缩略图应成功");
+        let decoder = png::Decoder::new(std::io::Cursor::new(&thumb));
+        let mut reader = decoder.read_info().expect("缩略图应是合法 PNG");
+        let mut raw = vec![0u8; reader.output_buffer_size()];
+        let frame = reader.next_frame(&mut raw).expect("应能解码");
+        assert_eq!((frame.width, frame.height), (w as u32, h as u32));
+    }
+
+    /// 坏数据不能 panic
+    #[test]
+    fn malformed_returns_none() {
+        assert!(make_clip_thumbnail(&[0u8; 32]).is_none());
+    }
 }
 
 fn app_state_file_path() -> PathBuf {
