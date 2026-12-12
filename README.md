@@ -4,9 +4,14 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.33_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.33/DeskAura_0.7.33_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.33_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.33/DeskAura_0.7.33_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.34_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.34/DeskAura_0.7.34_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.34_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.34/DeskAura_0.7.34_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.34 更新内容（修复搜索框「点不到」与「点结果就消失」）
+
+- **修掉搜索框看得见却点不到**：搜索框 / 命令面板的显隐动画只动 `transform`，而命中区是用 `getBoundingClientRect()` 量的，量到的是动画半路的坐标 —— 实测搜索框刚呼出时命中区被登记到 `y=-72`（它最终停在 `y=14`），过渡结束后又没人重算，窗口在搜索框这一带一直是穿透状态，表现就是「鼠标放上去没反应、还发卡」。现在命中区纵坐标改用布局坐标（`offsetTop` / `offsetWidth`，不受 `transform` 影响），任何时刻都等于动画结束后的位置
+- **点搜索结果不再把搜索框收掉**：打开条目时搜索框与结果列表都留着，可以接着点下一条（之前点一下结果整条搜索框连同结果一起消失，而 `>` 命令项本来只收面板、搜索框留着，两边行为不一致）；用热键顶层呼出时仍会退回桌面层，避免打开的窗口被浮层盖住
 
 ## v0.7.33 更新内容（搜索支持拼音 + 子文件夹可搜）
 

@@ -642,6 +642,20 @@
     }, wait);
   }
 
+  // 搜索框 / 命令面板的显隐动画只动 transform 的 Y 轴，getBoundingClientRect 量到的是过渡
+  // 半路的坐标：实测搜索框刚呼出时命中区被登记到 y=-72，而它最终停在 y=14，之后又没人重算，
+  // 窗口在搜索框这一带一直是穿透的 —— 表现就是「鼠标放上去没反应、点也点不到」。
+  // offsetTop / offsetWidth 是布局坐标，不受 transform 影响，任何时刻都等于动画结束后的位置。
+  function pushFixedLayerRect(rects, el, pad) {
+    const r = el.getBoundingClientRect();
+    rects.push({
+      x: r.left - pad,
+      y: el.offsetTop - pad,
+      width: el.offsetWidth + pad * 2,
+      height: el.offsetHeight + pad * 2
+    });
+  }
+
   function flushHitRects() {
     if (!invoke || modalOpen) return;
     const now = Date.now();
@@ -657,10 +671,10 @@
     const pill = document.getElementById('control-pill');
     if (pill) { const r = pill.getBoundingClientRect(); rects.push({ x: r.left - pad, y: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 }); }
     const sb = document.getElementById('search-bar');
-    if (sb && sb.classList.contains('active')) { const r = sb.getBoundingClientRect(); rects.push({ x: r.left - pad, y: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 }); }
+    if (sb && sb.classList.contains('active')) pushFixedLayerRect(rects, sb, pad);
     // 命令面板在搜索框下方，必须单独登记命中区，否则点击会穿透到桌面
     const pp = document.getElementById('palette-panel');
-    if (pp && pp.classList.contains('open')) { const r = pp.getBoundingClientRect(); rects.push({ x: r.left - pad, y: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 }); }
+    if (pp && pp.classList.contains('open')) pushFixedLayerRect(rects, pp, pad);
     const ctx = document.getElementById('ctx-menu');
     if (ctx && ctx.style.display === 'flex') { const r = ctx.getBoundingClientRect(); rects.push({ x: r.left - pad, y: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 }); }
     const stage = document.getElementById('desktop-stage');
