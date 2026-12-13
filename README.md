@@ -4,9 +4,13 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.35_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.35/DeskAura_0.7.35_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.35_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.35/DeskAura_0.7.35_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.36_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.36/DeskAura_0.7.36_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.36_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.36/DeskAura_0.7.36_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.36 更新内容（打开搜索结果后清空输入）
+
+- **点搜索结果后清空输入**：点击结果或回车打开之后，搜索框里的字自动删掉，结果列表收起。搜索框本身留着，可以接着打下一个词
 
 ## v0.7.35 更新内容（搜索索引 + 扫盘减负 + 图标并行抽取）
 

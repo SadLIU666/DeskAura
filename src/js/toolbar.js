@@ -249,12 +249,23 @@
     syncHitRects();
   }
 
+  function clearSearchQuery() {
+    // 点结果 / 回车打开之后，这次输入已经用完：字清掉，结果列表跟着收起。
+    // 搜索框本身留着，方便接着打下一个词。进行中的搜索结果作废，免得晚到的响应把字又填回来。
+    paletteSeq++;
+    clearTimeout(paletteTimer);
+    clearTimeout(searchDebounce);
+    searchInput.value = '';
+    syncSearchTextState();
+    hidePalette();
+    renderDesktop('');
+  }
+
   function runPaletteItem(idx) {
     const item = paletteItems[idx];
     if (!item) { hidePalette(); return; }
-    if (item.kind === 'command') { hidePalette(); item.run(); return; }
-    // 打开条目时搜索框与结果都留着：搜索框是桌面常驻件，点一下结果就整条消失，
-    // 用户会以为界面坏了（命令项本来也是只收面板、搜索框留着，两边行为必须一致）。
+    clearSearchQuery();
+    if (item.kind === 'command') { item.run(); return; }
     // 顶层呼出时仍要退回桌面层，否则打开的窗口会被我们的浮层盖住。
     if (isPeeking && !modalOpen) {
       isPeeking = false;
