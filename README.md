@@ -4,9 +4,17 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.34_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.34/DeskAura_0.7.34_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.34_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.34/DeskAura_0.7.34_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.35_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.35/DeskAura_0.7.35_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.35_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.35/DeskAura_0.7.35_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.35 更新内容（搜索索引 + 扫盘减负 + 图标并行抽取）
+
+- **搜索改为内存索引**：开始菜单、最近使用、传送门在启动时建好索引，全拼和首字母一并算好。之后按键只查这张表，不再每次递归扫盘。目录有变动时，静默约 320ms 后只重扫发生变化的那一个根
+- **桌面筛选缓存拼音**：同一个名字的全拼和首字母只算一次，盒内筛选和命令面板的桌面分组不再每个汉字反复查表
+- **扫盘合并元数据**：每个文件的隐藏属性、是否目录、修改时间共用一次查询，传送门指到大目录时刷新少两轮系统调用
+- **图标抽取改成 3 条常驻线程**：COM 只在线程上初始化一次，不同文件可以并行抽，同一个还没抽完的文件后来的请求合并成一次
+- **玻璃层少画两处**：拖动时那条已经被后面规则盖掉的模糊声明删掉，避免以后改样式把卡顿加回来；特效设成「中」或「低」时，鼠标在盒子上移动不再更新追光
 
 ## v0.7.34 更新内容（修复搜索框「点不到」与「点结果就消失」）
 

@@ -49,24 +49,58 @@ pub fn initials(name: &str) -> String {
     out
 }
 
-/// 搜索匹配：原文子串 / 全拼 / 首字母。查询必须已经是小写。
-pub fn matches(name: &str, q: &str) -> bool {
-    if name.to_lowercase().contains(q) {
+/// 查询里的 `v` 折成 `u`（ü 的输入法习惯）。没有 v 时不分配。
+pub fn fold_v(q: &str) -> Option<String> {
+    if q.contains('v') {
+        Some(q.replace('v', "u"))
+    } else {
+        None
+    }
+}
+
+/// 用已经算好的小写名 / 全拼 / 首字母做匹配，避免每次按键重新展开拼音。
+/// `q` 必须已经是小写。`q_folded` 是 `fold_v(q)` 的结果。
+pub fn match_prepared(
+    name_lower: &str,
+    pinyin: &str,
+    initials: &str,
+    q: &str,
+    q_folded: Option<&str>,
+) -> bool {
+    if name_lower.contains(q) {
         return true;
     }
-    // 只有纯小写字母才可能是拼音输入
+    if q.is_empty() || !q.bytes().all(|c| c.is_ascii_lowercase()) {
+        return false;
+    }
+    if pinyin.contains(q) {
+        return true;
+    }
+    if let Some(folded) = q_folded {
+        if folded != q && pinyin.contains(folded) {
+            return true;
+        }
+    }
+    initials.contains(q)
+}
+
+/// 搜索匹配：原文子串 / 全拼 / 首字母。查询必须已经是小写。
+pub fn matches(name: &str, q: &str) -> bool {
+    let lower = name.to_lowercase();
+    if lower.contains(q) {
+        return true;
+    }
     if q.is_empty() || !q.chars().all(|c| c.is_ascii_lowercase()) {
         return false;
     }
-    let py = full_pinyin(name);
-    if py.contains(q) {
-        return true;
-    }
-    // ü 在表里记作 u，而拼音输入法习惯打 v：nv 也应当能搜到「女」
-    if q.contains('v') && py.contains(&q.replace('v', "u")) {
-        return true;
-    }
-    initials(name).contains(q)
+    let folded = fold_v(q);
+    match_prepared(
+        &lower,
+        &full_pinyin(name),
+        &initials(name),
+        q,
+        folded.as_deref(),
+    )
 }
 
 #[cfg(test)]

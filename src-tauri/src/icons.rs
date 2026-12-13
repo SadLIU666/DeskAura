@@ -1,12 +1,16 @@
 use crate::models::WallpaperTint;
 use crate::util::b64url_encode;
 use std::collections::hash_map::DefaultHasher;
+use std::collections::HashMap;
 use std::ffi::c_void;
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::mem::size_of;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::SIZE;
@@ -28,6 +32,9 @@ const ICON_CACHE_MAX_FILES: usize = 2000;
 /// 抽取规则变了就 +1：磁盘缓存键和图标地址都带上它，
 /// 旧图标（磁盘上的 PNG 与浏览器里的 HTTP 缓存）自动作废
 const ICON_CACHE_VERSION: u32 = 3;
+/// 常驻的图标抽取线程。COM 在线程上只初始化一次，不同文件可以并行抽，
+/// 同一个文件的并发请求合并成一次。
+const ICON_WORKERS: usize = 3;
 
 /// 图标 PNG 缓存目录（%LOCALAPPDATA%\DeskAura\icons）
 pub fn icon_cache_dir() -> PathBuf {
@@ -69,9 +76,76 @@ fn file_modified(path: &Path) -> u64 {
         .unwrap_or(0)
 }
 
-/// 给出图标 PNG：磁盘缓存命中直接读，没有就现场抽取并落盘。
-/// 抽取走 shell 的 IShellItemImageFactory（慢且吃 COM），用全局锁串行化。
-pub fn serve_icon_png(path: &Path, extract_lock: &Mutex<()>) -> Option<Vec<u8>> {
+struct IconJob {
+    path: PathBuf,
+    key: String,
+    cache_file: PathBuf,
+}
+
+fn icon_inflight() -> &'static Mutex<HashMap<String, Vec<mpsc::Sender<Option<Vec<u8>>>>>> {
+    static MAP: OnceLock<Mutex<HashMap<String, Vec<mpsc::Sender<Option<Vec<u8>>>>>>> = OnceLock::new();
+    MAP.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn finish_icon_job(key: &str, cache_file: &Path, png: Option<Vec<u8>>) {
+    if let Some(bytes) = &png {
+        let tmp = cache_file.with_extension("png.tmp");
+        if fs::write(&tmp, bytes).is_ok() {
+            let _ = fs::rename(&tmp, cache_file);
+        }
+    }
+    let waiters = icon_inflight()
+        .lock()
+        .ok()
+        .and_then(|mut map| map.remove(key));
+    if let Some(waiters) = waiters {
+        for waiter in waiters {
+            let _ = waiter.send(png.clone());
+        }
+    }
+}
+
+fn icon_worker(rx: Arc<Mutex<mpsc::Receiver<IconJob>>>) {
+    unsafe {
+        // 这条线程活到进程退出，COM 只初始化一次。协议线程不再每次抽取都
+        // CoInitialize / CoUninitialize。
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+    }
+    loop {
+        let job = {
+            let Ok(guard) = rx.lock() else {
+                break;
+            };
+            guard.recv()
+        };
+        let Ok(job) = job else {
+            break;
+        };
+        let png = catch_unwind(AssertUnwindSafe(|| extract_native_icon_png(&job.path)))
+            .ok()
+            .flatten();
+        finish_icon_job(&job.key, &job.cache_file, png);
+    }
+}
+
+fn icon_jobs() -> &'static mpsc::SyncSender<IconJob> {
+    static TX: OnceLock<mpsc::SyncSender<IconJob>> = OnceLock::new();
+    TX.get_or_init(|| {
+        let (tx, rx) = mpsc::sync_channel::<IconJob>(64);
+        let rx = Arc::new(Mutex::new(rx));
+        for i in 0..ICON_WORKERS {
+            let rx = Arc::clone(&rx);
+            let _ = thread::Builder::new()
+                .name(format!("icon-extract-{i}"))
+                .spawn(move || icon_worker(rx));
+        }
+        tx
+    })
+}
+
+/// 给出图标 PNG：磁盘缓存命中直接读，没有就交给常驻抽取线程并落盘。
+/// 同一个还没抽完的文件，后来的请求排队等那一次结果，不再各抽一遍。
+pub fn serve_icon_png(path: &Path) -> Option<Vec<u8>> {
     // 以文件当前的修改时间算缓存键：URL 里的 m 只负责让浏览器换地址，
     // 真正的失效判断必须以磁盘上的文件为准
     let modified = file_modified(path);
@@ -81,20 +155,33 @@ pub fn serve_icon_png(path: &Path, extract_lock: &Mutex<()>) -> Option<Vec<u8>> 
         return Some(bytes);
     }
 
-    let png = {
-        let _guard = extract_lock.lock().ok()?;
-        // 拿锁后复查：并发的另一个请求可能刚抽完同一个图标
+    let (tx, rx) = mpsc::channel();
+    {
+        let Ok(mut map) = icon_inflight().lock() else {
+            return None;
+        };
+        if let Some(waiters) = map.get_mut(&key) {
+            waiters.push(tx);
+            drop(map);
+            return rx.recv().ok().flatten();
+        }
         if let Ok(bytes) = fs::read(&file) {
             return Some(bytes);
         }
-        extract_icon_with_com(path)?
-    };
-
-    let tmp = file.with_extension("png.tmp");
-    if fs::write(&tmp, &png).is_ok() {
-        let _ = fs::rename(&tmp, &file);
+        map.insert(key.clone(), vec![tx]);
     }
-    Some(png)
+
+    let job = IconJob {
+        path: path.to_path_buf(),
+        key: key.clone(),
+        cache_file: file.clone(),
+    };
+    if icon_jobs().send(job).is_err() {
+        let png = extract_icon_with_com(path);
+        finish_icon_job(&key, &file, png.clone());
+        return png;
+    }
+    rx.recv().ok().flatten()
 }
 
 /// 「清理图标缓存」：删掉全部缓存 PNG 和旧版的 base64 JSON 缓存

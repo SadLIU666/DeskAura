@@ -11,6 +11,7 @@ mod models;
 mod mouse_hook;
 mod organizer;
 mod pinyin;
+mod search_index;
 mod shortcut;
 mod single_instance;
 mod uri_schemes;
@@ -114,6 +115,8 @@ fn main() {
 
     let hidden_for_auto = Arc::new(AtomicBool::new(false));
     let auto_enabled = Arc::new(AtomicBool::new(true));
+    let search_index = search_index::SearchIndex::start();
+    let search_for_fs = search_index.clone();
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
@@ -138,7 +141,7 @@ fn main() {
             is_interacting,
             is_peeking,
             allowed_icon_roots: Mutex::new(Vec::new()),
-            icon_extract_lock: Mutex::new(()),
+            search_index,
             icon_gen: std::sync::atomic::AtomicU64::new(0),
             watcher: Mutex::new(None),
             watched_paths: Mutex::new(Vec::new()),
@@ -220,9 +223,13 @@ fn main() {
                 while fs_rx.recv_timeout(Duration::from_millis(320)).is_ok() {}
                 let _ = app_handle_fs.emit("fs-changed", ());
             });
+            let search_for_watcher = search_for_fs.clone();
             if let Ok(watcher) = RecommendedWatcher::new(
                 move |res: notify::Result<notify::Event>| {
                     if let Ok(ev) = res {
+                        for p in &ev.paths {
+                            search_for_watcher.note_fs_event(p);
+                        }
                         let relevant = ev.paths.iter().any(|p| {
                             p.file_name()
                                 .and_then(|n| n.to_str())

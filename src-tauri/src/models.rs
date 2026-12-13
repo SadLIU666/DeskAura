@@ -1,3 +1,4 @@
+use crate::search_index::SearchIndex;
 use notify::RecommendedWatcher;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -46,8 +47,8 @@ pub struct AppState {
     /// 允许通过 icon:// 协议抽图标的目录：只有扫过的目录才放行，
     /// 否则前端能拿任意路径来探测文件是否存在
     pub allowed_icon_roots: Mutex<Vec<PathBuf>>,
-    /// shell 图标提取串行化：并发请求同时抽图标会互相抢 COM 与内存
-    pub icon_extract_lock: Mutex<()>,
+    /// 命令面板索引：开始菜单 / 最近使用 / 传送门在内存里，按键不再扫盘
+    pub search_index: SearchIndex,
     /// 图标地址的「代」：点「清理图标缓存」时 +1，地址跟着变，浏览器才会丢掉旧图重新请求
     pub icon_gen: AtomicU64,
     pub watcher: Mutex<Option<RecommendedWatcher>>,

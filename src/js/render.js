@@ -327,6 +327,9 @@
     el.addEventListener('mouseenter', () => { el.__rect = el.getBoundingClientRect(); });
     el.addEventListener('mousemove', (e) => {
       if (glintRaf || el.classList.contains('dragging')) return;
+      // 中 / 低特效本来就是为了少画玻璃。追光每次改 --mx/--my 都会重绘整块
+      // backdrop-filter，高刷屏上鼠标停在盒子里慢慢移动仍会拖一层影。
+      if (document.body.classList.contains('fx-mid') || document.body.classList.contains('fx-low')) return;
       const cx = e.clientX, cy = e.clientY;
       // 高刷屏 + 高回报率鼠标每秒能推上百个 mousemove，每改一次 --mx/--my
       // 都要重绘整个盒子并重新模糊背景。限到约 25Hz、位移不足 3px 直接跳过。

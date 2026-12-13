@@ -14,6 +14,8 @@ use tauri::State;
 
 #[tauri::command]
 pub fn watch_directories(extra_dirs: Vec<String>, state: State<AppState>) {
+    // 传送门提前进搜索索引，第一次按键不用现场扫盘
+    state.search_index.prefetch_portals(&extra_dirs);
     let mut desired: Vec<PathBuf> = desktop_scan_paths();
     for d in extra_dirs {
         let p = PathBuf::from(d);

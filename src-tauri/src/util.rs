@@ -47,6 +47,15 @@ pub fn metadata_is_hidden(md: &fs::Metadata) -> bool {
     }
 }
 
+/// 修改时间（秒）。扫描时和隐藏属性共用同一次 `metadata()`，不要再单独 stat。
+pub fn metadata_modified_secs(md: &fs::Metadata) -> u64 {
+    md.modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
 /// 按路径判断（读不到元数据时按「不隐藏」处理，宁可多显示也不静默丢文件）
 pub fn is_hidden_or_system(path: &Path) -> bool {
     match fs::metadata(path) {

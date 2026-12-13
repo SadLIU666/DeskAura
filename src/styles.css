@@ -651,7 +651,8 @@ body.ui-cozy    { --box-pad-x: 16px; --box-pad-y: 12px; --hdr-height: 46px; --wi
     inset 0 0 32px rgba(var(--wallpaper-tint), calc(var(--tint-strength) * 0.95));
 }
 
-/* 拖动时保留轻量液态毛玻璃，彻底消除「变实色块闪断」 */
+/* 拖动时只留边框和阴影。毛玻璃在文件后部连同缩放、展开动画一起关掉，
+   这里再写 blur 会被后一条盖掉，留着只会让人改错地方把卡顿加回来。 */
 .fence-box.dragging {
   transition: box-shadow 0.18s ease, border-color 0.18s ease !important;
   will-change: transform;
@@ -661,8 +662,6 @@ body.ui-cozy    { --box-pad-x: 16px; --box-pad-y: 12px; --hdr-height: 46px; --wi
     0 28px 64px rgba(0, 0, 0, 0.58),
     0 0 0 1.5px rgba(56, 189, 248, 0.85),
     inset 0 1.5px 0 rgba(255, 255, 255, 0.52);
-  backdrop-filter: blur(12px) saturate(145%) !important;
-  -webkit-backdrop-filter: blur(12px) saturate(145%) !important;
 }
 
 /* 盒体碰撞边界反馈：移动触碰到相邻盒子边界时，相邻盒子亮起柔和冰蓝边界线 */

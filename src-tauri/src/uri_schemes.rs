@@ -63,8 +63,7 @@ pub fn handle_icon(app: &AppHandle, request: &Request<Vec<u8>>) -> PngResponse {
     if !icon_path_allowed(app, &path) {
         return not_found();
     }
-    let state = app.state::<AppState>();
-    match icons::serve_icon_png(&PathBuf::from(&path), &state.icon_extract_lock) {
+    match icons::serve_icon_png(&PathBuf::from(&path)) {
         Some(png) => png_response(png),
         None => not_found(),
     }
