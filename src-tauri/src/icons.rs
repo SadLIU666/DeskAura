@@ -1,5 +1,5 @@
 use crate::models::WallpaperTint;
-use crate::util::b64url_encode;
+use crate::util::{b64url_encode, strip_verbatim_prefix};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -442,9 +442,11 @@ fn normalize_icon_content(rgba: &[u8], w: usize, h: usize) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// 抽取文件 / 目录的原生图标，返回 PNG 字节（请求 96×96，超过 256px 视为 shell 没缩放）
+/// 抽取文件 / 目录的原生图标，返回 PNG 字节（请求 96×96，超过 256px 视为 shell 没缩放）。
+/// 先去掉 `\\?\`：搜索索引用 canonicalize 后的路径，Shell 解析名不接受这个前缀。
 pub fn extract_native_icon_png(path: &Path) -> Option<Vec<u8>> {
-    extract_png_with(path, &icon_flag_sets(path))
+    let plain = strip_verbatim_prefix(path);
+    extract_png_with(&plain, &icon_flag_sets(&plain))
 }
 
 fn extract_png_with(path: &Path, flag_sets: &[SIIGBF]) -> Option<Vec<u8>> {
@@ -761,6 +763,43 @@ mod icon_flag_tests {
         assert_eq!(icon_flag_sets(Path::new("a.txt"))[0], icon_only);
         assert_eq!(icon_flag_sets(&std::env::temp_dir())[0], icon_only);
         assert_eq!(icon_flag_sets(Path::new("a.png"))[0], SIIGBF_RESIZETOFIT);
+    }
+
+    /// `\\?\` 前缀不能挡住图标抽取。搜索索引的 canonicalize 路径就是这种形式。
+    #[test]
+    fn verbatim_prefix_still_extracts_the_same_icon() {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        }
+        let root = std::env::var("SystemRoot").unwrap_or_default();
+        let exe = PathBuf::from(root).join(r"System32\notepad.exe");
+        if !exe.exists() {
+            return;
+        }
+        let plain = extract_native_icon_png(&exe);
+        let verbatim = PathBuf::from(format!(r"\\?\{}", exe.display()));
+        let got = extract_native_icon_png(&verbatim);
+        assert!(plain.is_some(), "普通路径应能抽到图标");
+        assert_eq!(got, plain, "扩展路径应抽到同一张图标");
+    }
+
+    /// 本机若装了 QQ，开始菜单快捷方式（包括 canonicalize 之后的路径）必须抽到图标。
+    #[test]
+    fn qq_shortcut_extracts_real_icon() {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        }
+        let start = PathBuf::from(
+            r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\腾讯软件\QQ\QQ.lnk",
+        );
+        if !start.exists() {
+            return;
+        }
+        let plain = extract_native_icon_png(&start).expect("开始菜单 QQ.lnk 应能抽到图标");
+        assert!(plain.len() > 200, "图标不应是空图");
+        let canon = start.canonicalize().expect("canonicalize");
+        let via = extract_native_icon_png(&canon).expect("扩展路径也应能抽到图标");
+        assert_eq!(via, plain);
     }
 
     /// 抽取必须在没有 COM 的新线程里也拿到正确图标：

@@ -5,7 +5,7 @@
 //! 目录有变动时，文件监听把对应的根标脏，静默 320ms 后只重扫那一个根。
 
 use crate::pinyin::{self, fold_v, match_prepared};
-use crate::util::{metadata_is_hidden, metadata_modified_secs};
+use crate::util::{metadata_is_hidden, metadata_modified_secs, strip_verbatim_prefix};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, DirEntry};
@@ -149,6 +149,9 @@ fn entry_snapshot(entry: &DirEntry) -> Option<(bool, u64)> {
 }
 
 fn push_entry(out: &mut Vec<IdxEntry>, name: String, path: PathBuf, is_dir: bool, modified: u64) {
+    // 索引用 canonicalize 过的目录来扫，条目路径会带 `\\?\`。
+    // 打开文件没问题，但图标协议拿这个路径去问 Shell 会直接失败。
+    let path = strip_verbatim_prefix(&path);
     let name_lower = name.to_lowercase();
     let path_str = path.to_string_lossy().to_string();
     out.push(IdxEntry {
@@ -570,6 +573,25 @@ mod tests {
             names.iter().any(|n| n == "小福星壁纸长成"),
             "全拼应当能搜到子文件夹"
         );
+
+        // canonicalize 在 Windows 上会加上 \\?\。索引必须把前缀去掉，
+        // 否则搜索结果的图标地址 Shell 解析不了，页面只能显示 emoji。
+        let canon = root.canonicalize().unwrap();
+        if canon.to_string_lossy().starts_with(r"\\?\") {
+            let indexed = walk_root(&canon, "portal", PORTAL_DEPTH);
+            assert!(
+                indexed.iter().any(|e| e.name == "壁纸1.png"),
+                "从扩展路径扫下来仍应有文件"
+            );
+            assert!(
+                indexed.iter().all(|e| !e.path.starts_with(r"\\?\")),
+                "索引路径不应保留扩展前缀"
+            );
+            assert!(
+                indexed.iter().all(|e| Path::new(&e.path).exists()),
+                "去掉前缀后路径应仍然指向原文件"
+            );
+        }
 
         let _ = fs::remove_dir_all(&root);
     }

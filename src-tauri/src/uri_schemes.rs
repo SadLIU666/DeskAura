@@ -5,7 +5,7 @@
 
 use crate::icons;
 use crate::models::AppState;
-use crate::util::b64url_decode;
+use crate::util::{b64url_decode, strip_verbatim_prefix_str};
 use std::path::PathBuf;
 use tauri::http::{Request, Response, StatusCode};
 use tauri::{AppHandle, Manager};
@@ -60,6 +60,9 @@ pub fn handle_icon(app: &AppHandle, request: &Request<Vec<u8>>) -> PngResponse {
     let Some(path) = b64url_decode(encoded) else {
         return not_found();
     };
+    // 索引里曾经存过 canonicalize 的扩展路径。协议入口再剥一次，
+    // 旧地址和新地址都按 Shell 认的普通路径去抽。
+    let path = strip_verbatim_prefix_str(&path);
     if !icon_path_allowed(app, &path) {
         return not_found();
     }

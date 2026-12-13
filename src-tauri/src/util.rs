@@ -16,6 +16,25 @@ pub fn b64url_decode(s: &str) -> Option<String> {
     String::from_utf8(raw).ok()
 }
 
+/// 去掉 `canonicalize` 带上的扩展路径前缀。
+///
+/// 文件 API 认 `\\?\C:\...` 和 `\\?\UNC\server\share`，
+/// Shell 的图标解析（`SHCreateItemFromParsingName`）不认：
+/// 搜索索引如果把这种路径交给图标协议，快捷方式就会抽失败，页面只能退回 emoji。
+pub fn strip_verbatim_prefix(path: &Path) -> PathBuf {
+    PathBuf::from(strip_verbatim_prefix_str(&path.to_string_lossy()))
+}
+
+pub fn strip_verbatim_prefix_str(path: &str) -> String {
+    if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{rest}");
+    }
+    if let Some(rest) = path.strip_prefix(r"\\?\") {
+        return rest.to_string();
+    }
+    path.to_string()
+}
+
 /// 当前 Unix 时间戳（毫秒）；系统时钟早于纪元时返回 0
 pub fn now_ms() -> u64 {
     SystemTime::now()
@@ -144,6 +163,24 @@ mod tests {
     #[test]
     fn b64url_decode_rejects_garbage() {
         assert!(b64url_decode("这不是 base64").is_none());
+    }
+
+    #[test]
+    fn strip_verbatim_prefix_turns_extended_paths_back_into_shell_paths() {
+        let plain = r"C:\ProgramData\QQ.lnk";
+        assert_eq!(strip_verbatim_prefix_str(plain), plain);
+        assert_eq!(
+            strip_verbatim_prefix_str(r"\\?\C:\ProgramData\QQ.lnk"),
+            plain
+        );
+        assert_eq!(
+            strip_verbatim_prefix_str(r"\\?\UNC\server\share\QQ.lnk"),
+            r"\\server\share\QQ.lnk"
+        );
+        assert_eq!(
+            strip_verbatim_prefix_str(r"\\server\share\QQ.lnk"),
+            r"\\server\share\QQ.lnk"
+        );
     }
 
     #[test]

@@ -4,9 +4,14 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.36_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.36/DeskAura_0.7.36_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.36_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.36/DeskAura_0.7.36_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.37_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.37/DeskAura_0.7.37_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.37_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.37/DeskAura_0.7.37_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.37 更新内容（搜索结果恢复真实图标）
+
+- **搜索结果重新显示原图标**：搜索索引扫的是规范化之后带 `\\?\` 的路径，系统抽图标不认这种前缀，QQ 这类快捷方式就退回火箭和文档占位符。现在先改回普通路径再抽，开始菜单和传送门里的快捷方式显示原来的图标
+- **结果图标加大**：命令面板里的图标从 20px 调到 28px，小图能看清
 
 ## v0.7.36 更新内容（打开搜索结果后清空输入）
 
