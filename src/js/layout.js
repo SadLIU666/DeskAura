@@ -101,16 +101,48 @@
     return false;
   }
 
-  // 拖动时实时防重叠：计算最小推出向量 + 沿相邻盒子边界顺滑贴边滑动
-  function resolveBoxCollision(dragId, candX, candY, w, h, fallbackX, fallbackY) {
+  // 拖动吸附：在 SNAP_DIST 内取最近的一条边（左对左、右对右、边对边留出间隙）。
+  // 另外单独吃中线，避免「中心对上别人的左缘」把真正的齐边抢走。
+  const SNAP_DIST = 16;
+  function pickSnap(origin, size, edges, centers) {
+    let best = null;
+    let bestD = SNAP_DIST;
+    const take = (dist, pos, guide) => {
+      if (dist < bestD - 0.01) {
+        bestD = dist;
+        best = { pos: Math.round(pos), guide: Math.round(guide) };
+      }
+    };
+    for (const edge of edges) {
+      take(Math.abs(origin - edge), edge, edge);
+      take(Math.abs(origin + size - edge), edge - size, edge);
+    }
+    if (centers) {
+      const mid = origin + size / 2;
+      for (const c of centers) take(Math.abs(mid - c), c - size / 2, c);
+    }
+    return best;
+  }
+
+  // 拖动时实时防重叠：计算最小推出向量 + 沿相邻盒子边界顺滑贴边滑动。
+  // lock.x / lock.y：这一轴已经吸到邻居边上，只允许沿另一轴让开，否则齐边会被推丢。
+  function resolveBoxCollision(dragId, candX, candY, w, h, fallbackX, fallbackY, lock) {
     const collidedIds = new Set();
+    const lockX = !!(lock && lock.x);
+    const lockY = !!(lock && lock.y);
     if (!boxCollisionEnabled) {
       const c = clampCoordsToScreen(candX, candY, w, h);
-      return { x: c.x, y: c.y, collidedIds };
+      return {
+        x: lockX ? Math.round(candX) : c.x,
+        y: lockY ? Math.round(candY) : c.y,
+        collidedIds
+      };
     }
 
     const others = getActiveOtherBoxes(dragId).map(o => ({ id: o.id, rect: getBoxBounds(o) }));
     let pos = clampCoordsToScreen(candX, candY, w, h);
+    if (lockX) pos.x = Math.round(candX);
+    if (lockY) pos.y = Math.round(candY);
 
     // 检测初步碰撞并尝试最小轴向推出（最多 6 轮迭代处理多盒角落）
     for (let iter = 0; iter < 6; iter++) {
@@ -131,6 +163,8 @@
           { dx: 0, dy: pushUp },
           { dx: 0, dy: pushDown }
         ].filter(c => {
+          if (lockX && c.dx) return false;
+          if (lockY && c.dy) return false;
           const nx = pos.x + c.dx;
           const ny = pos.y + c.dy;
           return nx >= 0 && nx + w <= window.innerWidth && ny >= 0 && ny + Math.min(h, 42) <= window.innerHeight;
@@ -138,22 +172,30 @@
 
         if (candidates.length > 0) {
           pos = clampCoordsToScreen(pos.x + candidates[0].dx, pos.y + candidates[0].dy, w, h);
+          if (lockX) pos.x = Math.round(candX);
+          if (lockY) pos.y = Math.round(candY);
           moved = true;
         }
       }
       if (!moved) break;
     }
 
-    // 若仍存在重叠（例如卡在两个盒子狭缝中），尝试仅沿单轴顺滑滑动，彻底禁止穿透重合
+    // 若仍存在重叠（例如卡在两个盒子狭缝中），尝试仅沿单轴顺滑滑动，彻底禁止穿透重合。
+    // 已经吸到对齐线上的轴不参与滑动，避免松手时又被挤歪。
     if (hasAnyOverlap({ x: pos.x, y: pos.y, w, h }, dragId, BOX_MARGIN)) {
-      const slideX = clampCoordsToScreen(candX, fallbackY, w, h);
-      if (!hasAnyOverlap({ x: slideX.x, y: slideX.y, w, h }, dragId, BOX_MARGIN)) {
-        return { x: slideX.x, y: slideX.y, collidedIds };
+      if (!lockX) {
+        const slideX = clampCoordsToScreen(candX, fallbackY, w, h);
+        if (!hasAnyOverlap({ x: slideX.x, y: slideX.y, w, h }, dragId, BOX_MARGIN)) {
+          return { x: slideX.x, y: lockY ? pos.y : slideX.y, collidedIds };
+        }
       }
-      const slideY = clampCoordsToScreen(fallbackX, candY, w, h);
-      if (!hasAnyOverlap({ x: slideY.x, y: slideY.y, w, h }, dragId, BOX_MARGIN)) {
-        return { x: slideY.x, y: slideY.y, collidedIds };
+      if (!lockY) {
+        const slideY = clampCoordsToScreen(fallbackX, candY, w, h);
+        if (!hasAnyOverlap({ x: slideY.x, y: slideY.y, w, h }, dragId, BOX_MARGIN)) {
+          return { x: lockX ? pos.x : slideY.x, y: slideY.y, collidedIds };
+        }
       }
+      if (lockX || lockY) return { x: pos.x, y: pos.y, collidedIds };
       return { x: fallbackX, y: fallbackY, collidedIds };
     }
 

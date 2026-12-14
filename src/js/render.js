@@ -526,19 +526,25 @@
       if (invoke) invoke('set_interacting', { active: true });
       el.classList.add('dragging');
 
-      // 对齐线同时包含其他盒子的边缘 + 带 BOX_MARGIN 边界感的相邻贴合线
+      // 对齐线：屏幕边、邻居的左右/上下缘，以及留出 BOX_MARGIN 的贴合线。
+      // 中线单独记，用来把宽窄不同的盒子中心对齐。
       const otherEdgesX = [16, window.innerWidth - 16];
       const otherEdgesY = [16, window.innerHeight - 16];
+      const otherCentersX = [];
+      const otherCentersY = [];
       boxes.forEach(other => {
         if (other.id === box.id || other.edgeDock) return;
         const ob = getBoxBounds(other);
         otherEdgesX.push(ob.x, ob.x + ob.w, ob.x - BOX_MARGIN, ob.x + ob.w + BOX_MARGIN);
         otherEdgesY.push(ob.y, ob.y + ob.h, ob.y - BOX_MARGIN, ob.y + ob.h + BOX_MARGIN);
+        otherCentersX.push(ob.x + ob.w / 2);
+        otherCentersY.push(ob.y + ob.h / 2);
       });
 
       const guideV = document.getElementById('guide-v');
       const guideH = document.getElementById('guide-h');
-      const SNAP_DIST = 10;
+      let holdSnapX = false;
+      let holdSnapY = false;
 
       const updateBumpVisuals = (nextIds) => {
         lastBumpedIds.forEach(id => {
@@ -567,17 +573,20 @@
         let nextY = Math.max(0, Math.min(window.innerHeight - 42, origY + (ev.clientY - startMouseY)));
         let snappedV = null, snappedH = null;
 
-        for (const edge of otherEdgesX) {
-          if (Math.abs(nextX - edge) < SNAP_DIST) { nextX = edge; snappedV = edge; break; }
-          if (Math.abs(nextX + curW - edge) < SNAP_DIST) { nextX = edge - curW; snappedV = edge; break; }
-        }
-        for (const edge of otherEdgesY) {
-          if (Math.abs(nextY - edge) < SNAP_DIST) { nextY = edge; snappedH = edge; break; }
-          if (Math.abs(nextY + curH - edge) < SNAP_DIST) { nextY = edge - curH; snappedH = edge; break; }
-        }
+        // 先吸到最近的一条边，再让防重叠只沿另一轴让开。
+        // 旧逻辑是「列表里第一条够近的边」并且随后允许被碰撞推离这条线，
+        // 上下叠着的胶囊经常差一截就对不齐。
+        const snapX = pickSnap(nextX, curW, otherEdgesX, otherCentersX);
+        const snapY = pickSnap(nextY, curH, otherEdgesY, otherCentersY);
+        if (snapX) { nextX = snapX.pos; snappedV = snapX.guide; }
+        if (snapY) { nextY = snapY.pos; snappedH = snapY.guide; }
+        holdSnapX = !!snapX;
+        holdSnapY = !!snapY;
 
-        // 实时盒体防重叠与边界贴边滑动
-        const resolved = resolveBoxCollision(box.id, nextX, nextY, curW, curH, curX, curY);
+        const resolved = resolveBoxCollision(box.id, nextX, nextY, curW, curH, curX, curY, {
+          x: holdSnapX,
+          y: holdSnapY
+        });
         curX = resolved.x;
         curY = resolved.y;
 
@@ -613,10 +622,11 @@
 
         box.x = curX;
         box.y = curY;
-        // 开了网格吸附：松手时对齐到 8px 网格（贴边状态由下面统一处理，不吸附）
+        // 开了网格吸附：松手时对齐到 8px 网格。已经吸在邻居边上的轴不再挪，
+        // 否则 8px 网格会把刚对齐的边再次错开。
         if (gridSnapEnabled) {
-          box.x = snapToGrid(box.x);
-          box.y = snapToGrid(box.y);
+          if (!holdSnapX) box.x = snapToGrid(box.x);
+          if (!holdSnapY) box.y = snapToGrid(box.y);
           el.style.transform = `translate3d(${box.x}px, ${box.y}px, 0)`;
         }
         // 展开状态下被手动拖动过：展开前的位置记忆作废，收起时就地收起

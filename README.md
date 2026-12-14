@@ -4,9 +4,14 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.37_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.37/DeskAura_0.7.37_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.37_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.37/DeskAura_0.7.37_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.38_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.38/DeskAura_0.7.38_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.38_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.38/DeskAura_0.7.38_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.38 更新内容（盒子边缘更容易对齐）
+
+- **拖动时吸住邻居的边**：在大约 16 像素内吸到最近的一条边（左对左、右对右、上下缘，宽窄不同时也能对中线）。吸住之后，防重叠只沿另一条边让开，不再把已经对齐的那条边挤歪
+- **网格吸附不再拆掉对齐**：已经贴在邻居边上的那一轴，松手后不再被 8 像素网格挪开
 
 ## v0.7.37 更新内容（搜索结果恢复真实图标）
 
