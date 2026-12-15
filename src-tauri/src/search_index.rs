@@ -359,28 +359,56 @@ impl SearchIndex {
                 .then(a.name.cmp(&b.name))
         });
         hits.truncate(60);
+        let missing: Vec<String> = hits
+            .iter()
+            .filter(|h| !Path::new(&h.path).exists())
+            .map(|h| h.path.clone())
+            .collect();
+        if !missing.is_empty() {
+            // 改名时监听有时只报新路径，旧名字会留在索引里。结果里已经点不开的，当场删掉。
+            self.forget_paths(&missing);
+            let gone: HashSet<String> = missing.into_iter().map(|p| p.to_lowercase()).collect();
+            hits.retain(|h| !gone.contains(&h.path.to_lowercase()));
+        }
         hits
     }
 
     /// 桌面监听和索引自己的递归监听都走这里。不在任何已建根下的路径直接忽略。
+    /// 同一文件可能同时落在「桌面」和更深层的传送门里，命中的每个根都要改，
+    /// 只改 HashMap 里碰到的第一个的话，另一份索引会一直留着改名前的旧路径。
     pub fn note_fs_event(&self, path: &Path) {
         let event_key = norm_key(path);
         let Ok(roots) = self.inner.roots.read() else {
             return;
         };
-        let hit = roots
+        let hits: Vec<String> = roots
             .keys()
-            .find(|key| is_under(key, &event_key))
-            .cloned();
+            .filter(|key| is_under(key, &event_key))
+            .cloned()
+            .collect();
         drop(roots);
-        let Some(key) = hit else {
+        if hits.is_empty() {
             return;
-        };
-        self.patch_fs_event(&key, path);
+        }
+        for key in &hits {
+            self.patch_fs_event(key, path);
+        }
         if let Ok(mut dirty) = self.inner.dirty.lock() {
-            dirty.insert(key);
+            for key in hits {
+                dirty.insert(key);
+            }
         }
         let _ = self.inner.wake.send(());
+    }
+
+    fn forget_paths(&self, paths: &[String]) {
+        let gone: HashSet<String> = paths.iter().map(|p| p.to_lowercase()).collect();
+        let Ok(mut roots) = self.inner.roots.write() else {
+            return;
+        };
+        for root in roots.values_mut() {
+            root.entries.retain(|e| !gone.contains(&e.path_lower));
+        }
     }
 
     fn cached_portal_key(&self, dir: &str) -> Option<String> {

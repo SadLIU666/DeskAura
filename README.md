@@ -4,9 +4,13 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.39_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.39/DeskAura_0.7.39_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.39_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.39/DeskAura_0.7.39_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.40_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.40/DeskAura_0.7.40_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.40_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.40/DeskAura_0.7.40_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.40 更新内容（改名后的旧搜索结果自动消失）
+
+- **快捷方式改名后去掉旧条目**：同一个文件若同时在桌面和传送门两份索引里，文件变动会写进每一份。搜索时路径已经不存在的结果会当场从索引删掉，不会再点出一个「文件不存在」
 
 ## v0.7.39 更新内容（搜索按键不再等传送门扫盘）
 
