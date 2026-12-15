@@ -4,9 +4,14 @@
 
 ## 下载（Windows x64）
 
-- **NSIS 安装包**：[DeskAura_0.7.38_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.38/DeskAura_0.7.38_x64-setup.exe)
-- **MSI 安装包**：[DeskAura_0.7.38_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.38/DeskAura_0.7.38_x64_en-US.msi)
+- **NSIS 安装包**：[DeskAura_0.7.39_x64-setup.exe](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.39/DeskAura_0.7.39_x64-setup.exe)
+- **MSI 安装包**：[DeskAura_0.7.39_x64_en-US.msi](https://github.com/SadLIU666/DeskAura/releases/download/v0.7.39/DeskAura_0.7.39_x64_en-US.msi)
 - 全部历史版本：[Releases](https://github.com/SadLIU666/DeskAura/releases)
+
+## v0.7.39 更新内容（搜索按键不再等传送门扫盘）
+
+- **按键只查已经建好的索引**：传送门目录第一次规范化之后会记住，之后每次输入不再对目录做路径规范化。还没建完的大目录改到后台去扫，按键不再干等
+- **文件变动立刻进索引**：新建、改名、删除会马上写进内存索引。整棵目录的重扫仍留在静默约 320 毫秒之后，只用来补上监听没逐个报上来的情况
 
 ## v0.7.38 更新内容（盒子边缘更容易对齐）
 

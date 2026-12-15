@@ -2,7 +2,7 @@
 //!
 //! 开始菜单、最近使用、传送门目录在启动时（以及第一次用到某个传送门时）走一遍，
 //! 文件名的全拼和首字母一并算好。之后每次按键只过滤这张表。
-//! 目录有变动时，文件监听把对应的根标脏，静默 320ms 后只重扫那一个根。
+//! 目录有变动时先改内存里的那一条，静默 320ms 后再整根重扫，用来补上监听漏掉的情况。
 
 use crate::pinyin::{self, fold_v, match_prepared};
 use crate::util::{metadata_is_hidden, metadata_modified_secs, strip_verbatim_prefix};
@@ -58,6 +58,8 @@ struct Inner {
     dirty: Mutex<HashSet<String>>,
     wake: mpsc::Sender<()>,
     watcher: Mutex<Option<RecommendedWatcher>>,
+    /// 前端传来的传送门路径 → 已建索引的根键。查询用它避免每次 canonicalize。
+    portal_keys: Mutex<HashMap<String, String>>,
 }
 
 /// 按键查询的一条命中。图标地址由调用方按当前缓存代现算。
@@ -115,6 +117,11 @@ pub fn icon_root_paths(extra_dirs: &[String]) -> Vec<PathBuf> {
 fn canonical_dir(path: &Path) -> Option<PathBuf> {
     let canon = path.canonicalize().ok()?;
     canon.is_dir().then_some(canon)
+}
+
+/// 前端传来的目录字符串，用来查「这个传送门建过没有」。
+fn alias_key(path: &Path) -> String {
+    norm_key(&strip_verbatim_prefix(path))
 }
 
 /// 比较用的路径键：去掉 `\\?\` 前缀、统一反斜杠、转小写。
@@ -243,6 +250,7 @@ impl SearchIndex {
                 dirty: Mutex::new(HashSet::new()),
                 wake,
                 watcher: Mutex::new(None),
+                portal_keys: Mutex::new(HashMap::new()),
             }),
         };
 
@@ -288,12 +296,17 @@ impl SearchIndex {
     pub fn query(&self, q: &str, extra_dirs: &[String]) -> Vec<SearchRow> {
         self.wait_fixed();
         let mut portal_keys = HashSet::new();
+        let mut missing = Vec::new();
         for dir in extra_dirs {
-            let path = PathBuf::from(dir);
-            self.ensure_root(&path, "portal", PORTAL_DEPTH, 3);
-            if let Some(canon) = canonical_dir(&path) {
-                portal_keys.insert(norm_key(&canon));
+            if let Some(key) = self.cached_portal_key(dir) {
+                portal_keys.insert(key);
+            } else {
+                missing.push(dir.clone());
             }
+        }
+        // 还没建过的传送门放到后台。按键线程不再 canonicalize，也不等大目录扫完。
+        if !missing.is_empty() {
+            self.prefetch_portals(&missing);
         }
 
         let folded = fold_v(q);
@@ -363,10 +376,90 @@ impl SearchIndex {
         let Some(key) = hit else {
             return;
         };
+        self.patch_fs_event(&key, path);
         if let Ok(mut dirty) = self.inner.dirty.lock() {
             dirty.insert(key);
         }
         let _ = self.inner.wake.send(());
+    }
+
+    fn cached_portal_key(&self, dir: &str) -> Option<String> {
+        let alias = alias_key(Path::new(dir));
+        let key = self.inner.portal_keys.lock().ok()?.get(&alias).cloned()?;
+        self.has_root(&key).then_some(key)
+    }
+
+    fn remember_portal(&self, requested: &Path, key: &str) {
+        let alias = alias_key(requested);
+        if let Ok(mut map) = self.inner.portal_keys.lock() {
+            map.insert(alias, key.to_string());
+        }
+    }
+
+    /// 监听回调里直接改这一条：新建/改名立刻能搜到，删除立刻消失。
+    /// 整根重扫仍在静默之后做，用来补上「新建了一个文件夹、里面的文件还没逐个通知」这类缺口。
+    fn patch_fs_event(&self, root_key: &str, path: &Path) {
+        let Ok(mut roots) = self.inner.roots.write() else {
+            return;
+        };
+        let Some(root) = roots.get_mut(root_key) else {
+            return;
+        };
+        let plain = strip_verbatim_prefix(path);
+        let path_lower = plain.to_string_lossy().to_lowercase();
+        root.entries
+            .retain(|e| e.path_lower != path_lower && !is_under(&path_lower, &e.path_lower));
+
+        let Ok(meta) = fs::metadata(&plain) else {
+            return;
+        };
+        if metadata_is_hidden(&meta) {
+            return;
+        }
+        let is_dir = meta.is_dir();
+        let Some(name) = plain.file_name().map(|n| n.to_string_lossy().to_string()) else {
+            return;
+        };
+        if name.eq_ignore_ascii_case("desktop.ini") || name.starts_with('.') {
+            return;
+        }
+        let rel = path_lower
+            .strip_prefix(root_key)
+            .unwrap_or("")
+            .matches('\\')
+            .count();
+        if rel == 0 || rel > root.depth {
+            return;
+        }
+        let ext = plain
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        if is_dir {
+            if root.kind != "portal" {
+                return;
+            }
+        } else if (root.kind == "app" || root.kind == "recent") && ext != "lnk" && ext != "url" {
+            return;
+        }
+        let display = if ext == "lnk" {
+            name.trim_end_matches(".lnk")
+                .trim_end_matches(".LNK")
+                .to_string()
+        } else {
+            name
+        };
+        let mut one = Vec::new();
+        push_entry(
+            &mut one,
+            display,
+            plain,
+            is_dir,
+            metadata_modified_secs(&meta),
+        );
+        if let Some(entry) = one.pop() {
+            root.entries.push(entry);
+        }
     }
 
     fn has_root(&self, key: &str) -> bool {
@@ -411,6 +504,7 @@ impl SearchIndex {
             return;
         };
         let key = norm_key(&canon);
+        self.remember_portal(path, &key);
         {
             let Ok(mut gate) = self.inner.gate.lock() else {
                 return;
