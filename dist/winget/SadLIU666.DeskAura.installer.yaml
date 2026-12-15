@@ -13,7 +13,7 @@ UpgradeBehavior: install
 Installers:
 - Architecture: x64
   InstallerUrl: https://github.com/SadLIU666/DeskAura/releases/download/v0.7.39/DeskAura_0.7.39_x64-setup.exe
-  InstallerSha256: A70BC2F12CE35AEE5FCB1B5610F214BF632F42AA62626C6B055C05F499743FE9
+  InstallerSha256: B1DEC118F8B25AA29D54BD081909FDEFFF3453C25C4CD4E315EE8B952C43C6F3
   InstallerSwitches:
     Silent: /S
 ManifestType: installer
